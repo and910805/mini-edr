@@ -1,0 +1,5 @@
+* text=auto eol=lf
+*.svg -diff
+sigma/rules/** -text
+sigma/LICENSE.Detection.Rules.md -text
+LICENSES/** -text

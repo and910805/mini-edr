@@ -1,0 +1,5 @@
+# name: test list
+# severity: high
+# source: https://www.rfc-editor.org/rfc/rfc5737
+# fetched: 2026-12-22
+198.51.100.0/24

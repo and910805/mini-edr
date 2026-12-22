@@ -1,0 +1,16 @@
+# Known false positives, for: mini-edr -exceptions exceptions.yaml
+#
+# rule     EDR-001 to EDR-029, or sigma:<id> as shown in the alert
+# why      required, for the next person who reads this
+# chain, command, path, dest
+#          regular expressions that must match the whole text; all that are given must match.
+#          An entry without any of them switches the rule off.
+
+- rule: EDR-021
+  why: the deployment service copies releases to the two web servers
+  chain: 'node > scp'
+  command: 'scp -r /srv/release deploy@web[12]:/srv/www'
+
+- rule: EDR-005
+  why: the template engine compiles pages into its cache folder
+  path: '/var/www/app/cache/[^/]+\.php'

@@ -1,0 +1,51 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "17 3 1 * *" # new kernels on the runners, new vulnerabilities in dependencies
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    name: Build and unit tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: docker build --target bpf-object -o bpf .
+      - run: docker build -t mini-edr . # gofmt, go vet and all unit tests run inside
+      - name: Unit tests with the race detector, and known vulnerabilities
+        run: |
+          go=$(sed -n '1s/^FROM golang:\([0-9.]*\)-.*/\1/p' Dockerfile)
+          docker run --rm -v "$PWD:/src" -w /src "golang:$go" sh -c '
+            go test -race ./... && go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...'
+
+  e2e:
+    name: End to end on a real kernel
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: and910805/cve-repro-2026
+          ref: 0a3b7d068524da1cd715340470619a9ac96b1a60
+          path: labs
+          persist-credentials: false
+      - run: uname -r; docker version --format '{{.Server.Version}}'; docker info --format '{{.CgroupVersion}} {{.CgroupDriver}}'
+      - run: docker compose build
+      - run: python3 test/e2e.py labs
+      - name: Containers of Podman are recognised
+        run: |
+          docker build --target release -o dist .
+          sudo dist/mini-edr -intel "" > log.json & sleep 3
+          id=$(sudo podman run -d --network none docker.io/library/python:3.13-alpine sh -c 'sleep 1; id')
+          sleep 5; sudo pkill -INT mini-edr; sleep 1
+          jq -se --arg id "$id" 'any(.[]; .type == "exec" and .container_id == $id and .chain == "sh > id")' log.json

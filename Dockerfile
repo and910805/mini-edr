@@ -1,0 +1,32 @@
+FROM golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS go
+
+FROM go AS bpf
+RUN apk add --no-cache clang libbpf-dev linux-headers
+COPY bpf/edr.bpf.c /
+RUN clang -O2 -g -Wall -Werror -target bpf -c /edr.bpf.c -o /edr.bpf.o
+
+# For Go tools outside Docker: docker build --target bpf-object -o bpf .
+FROM scratch AS bpf-object
+COPY --from=bpf /edr.bpf.o /
+
+FROM go AS build
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+COPY --from=bpf /edr.bpf.o bpf/
+RUN test -z "$(gofmt -l .)" && go vet ./... && CGO_ENABLED=0 go test ./...
+ARG VERSION=dev
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.version=$VERSION" -o /out/mini-edr .
+# The licence texts of everything that ends up in the program.
+RUN mkdir /out/LICENSES && cp LICENSE /out/LICENSES/mini-edr.txt && cp LICENSES/* sigma/LICENSE.Detection.Rules.md /out/LICENSES/ \
+ && cp "$(go env GOROOT)/LICENSE" /out/LICENSES/go.txt \
+ && go list -deps -f '{{with .Module}}{{if not .Main}}{{.Path}} {{.Dir}}{{end}}{{end}}' . | sort -u | while read -r m dir; do \
+      for f in "$dir"/LICENSE* "$dir"/NOTICE*; do [ ! -e "$f" ] || cp "$f" "/out/LICENSES/$(echo "$m" | tr / _)-$(basename "$f")"; done; done
+
+# The program and the licences alone: docker build --target release -o dist .
+FROM scratch AS release
+COPY --from=build /out /
+
+FROM release
+ENTRYPOINT ["/mini-edr"]

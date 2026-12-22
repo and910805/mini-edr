@@ -1,0 +1,6 @@
+# For the tests, which read the whole log. Used together with ../compose.yaml.
+services:
+  mini-edr:
+    restart: "no"
+    logging:
+      options: { max-size: 2g, max-file: "1" }

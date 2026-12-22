@@ -1,0 +1,100 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 552" width="960" height="552" role="img" aria-label="mini-edr 架構：容器的系統呼叫進入 Linux 核心，eBPF 程式只放行需要的事件，經過環形緩衝區，由 mini-edr 還原程序樹、比對規則、去除重複，最後輸出一行 JSON 告警" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif"><title>mini-edr 架構：容器的系統呼叫進入 Linux 核心，eBPF 程式只放行需要的事件，經過環形緩衝區，由 mini-edr 還原程序樹、比對規則、去除重複，最後輸出一行 JSON 告警</title>
+<text x="8" y="26" font-size="17" fill="#e6edf3" font-weight="600">容器</text>
+<text x="8" y="47" font-size="13" fill="#9198a1">應用程式不需修改</text>
+<text x="136" y="26" font-size="17" fill="#e6edf3" font-weight="600">Linux 核心</text>
+<text x="136" y="47" font-size="13" fill="#9198a1">mini-edr 的 eBPF 程式在核心內篩選，只放行需要的事件</text>
+<text x="640" y="26" font-size="17" fill="#e6edf3" font-weight="600">mini-edr</text>
+<text x="640" y="47" font-size="13" fill="#9198a1">與應用程式並排執行的一個容器</text>
+<text x="952" y="26" font-size="13" fill="#9198a1" text-anchor="end">Go，單一執行檔</text>
+<rect x="136" y="64" width="472" height="360" rx="10" fill="#151b23"/>
+<g fill="none" stroke="#343b44" stroke-width="1.5">
+<rect x="8" y="64" width="96" height="112" rx="10"/>
+<rect x="8" y="188" width="96" height="112" rx="10"/>
+<rect x="8" y="312" width="96" height="112" rx="10"/>
+<rect x="640" y="64" width="312" height="360" rx="10"/></g>
+<g fill="none" stroke="#9198a1" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+<path transform="translate(44 92)" d="M3 5.5h18v13H3zM3 9.5h18M5.8 7.5h.01M8.3 7.5h.01"/>
+<path transform="translate(44 216)" d="M4.5 6c0-1.7 3.4-3 7.5-3s7.5 1.3 7.5 3-3.4 3-7.5 3-7.5-1.3-7.5-3zM4.5 6v12c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3V6M4.5 12c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3"/>
+<path transform="translate(44 340)" d="M4 6.5L5.5 8 8 5M4 12.5L5.5 14 8 11M4 18.5L5.5 20 8 17M11.5 6.5H20M11.5 12.5H20M11.5 18.5H20"/>
+</g>
+<text x="56" y="142" font-size="14" fill="#e6edf3" font-weight="500" text-anchor="middle">網站與 API</text>
+<text x="56" y="266" font-size="14" fill="#e6edf3" font-weight="500" text-anchor="middle">資料庫</text>
+<text x="56" y="390" font-size="14" fill="#e6edf3" font-weight="500" text-anchor="middle">工作程序</text>
+<g fill="none">
+<path d="M104 72H224M104 80H224M104 88H224M104 104H224M104 112H224M104 128H224M104 136H224M104 144H224M104 160H224M104 168H224M104 196H224M104 204H224M104 220H224M104 228H224M104 244H224M104 252H224M104 268H224M104 276H224M104 292H224M104 320H224M104 328H224M104 336H224M104 352H224M104 360H224M104 376H224M104 384H224M104 392H224M104 408H224M104 416H224" stroke="#444c56" stroke-width="1.25"/>
+<rect x="651" y="188" width="78" height="16" rx="4" fill="#1d2b4d" stroke="#739cf8" stroke-width="1.5"/>
+<path d="M104 120H224C264 120 264 95 304 95H488M592 95H636A81 81 0 0 1 717 176V284" stroke="#739cf8" stroke-width="1.5"/>
+<path d="M104 212H224C264 212 264 100 304 100H488M592 100H636A76 76 0 0 1 712 176V284" stroke="#739cf8" stroke-width="1.5"/>
+<path d="M104 152H224C264 152 264 211.5 304 211.5H393.5A28.5 28.5 0 0 0 422 183V182A58 58 0 0 1 480 124H488M592 124H636A52 52 0 0 1 688 176V284" stroke="#739cf8" stroke-width="1.5"/>
+<path d="M104 236H224C264 236 264 216.5 304 216.5H393.5A33.5 33.5 0 0 0 427 183V182A53 53 0 0 1 480 129H488M592 129H636A47 47 0 0 1 683 176V284" stroke="#739cf8" stroke-width="1.5"/>
+<path d="M104 260H224C264 260 264 221.5 304 221.5H393.5A38.5 38.5 0 0 0 432 183V182A48 48 0 0 1 480 134H488M592 134H636A42 42 0 0 1 678 176V284" stroke="#739cf8" stroke-width="1.5"/>
+<path d="M104 344H224C264 344 264 226.5 304 226.5H393.5A43.5 43.5 0 0 0 437 183V182A43 43 0 0 1 480 139H488M592 139H636A37 37 0 0 1 673 176V284" stroke="#739cf8" stroke-width="1.5"/>
+<path d="M104 284H224C264 284 264 338 304 338H411A31 31 0 0 0 442 307V182A38 38 0 0 1 480 144H488M592 144H636A32 32 0 0 1 668 176V284" stroke="#739cf8" stroke-width="1.5"/>
+<path d="M104 368H224C264 368 264 343 304 343H411A36 36 0 0 0 447 307V182A33 33 0 0 1 480 149H488M592 149H636A27 27 0 0 1 663 176V284" stroke="#739cf8" stroke-width="1.5"/>
+<path d="M104 400H224C264 400 264 348 304 348H411A41 41 0 0 0 452 307V182A28 28 0 0 1 480 154H488M592 154H636A22 22 0 0 1 658 176V284" stroke="#739cf8" stroke-width="1.5"/>
+<path d="M678 284V372" stroke="#ff8e5c" stroke-width="1.5"/>
+<path d="M663 284V372" stroke="#ff8e5c" stroke-width="1.5"/>
+</g>
+<rect x="488" y="84" width="104" height="88" rx="6" fill="#0d1117"/>
+<path d="M488 106v-16a6 6 0 0 1 6-6h92a6 6 0 0 1 6 6v16z" fill="#1d2b4d"/>
+<g fill="none">
+<path d="M494 90H586" stroke="#ff8e5c" stroke-width="3" stroke-dasharray="8 4"/>
+<path d="M494 95H586" stroke="#739cf8" stroke-width="3" stroke-dasharray="8 4"/>
+<path d="M494 100H586" stroke="#739cf8" stroke-width="3" stroke-dasharray="8 4"/>
+<path d="M494 124H586" stroke="#739cf8" stroke-width="3" stroke-dasharray="8 4"/>
+<path d="M494 129H586" stroke="#739cf8" stroke-width="3" stroke-dasharray="8 4"/>
+<path d="M494 134H586" stroke="#739cf8" stroke-width="3" stroke-dasharray="8 4"/>
+<path d="M494 139H586" stroke="#739cf8" stroke-width="3" stroke-dasharray="8 4"/>
+<path d="M494 144H586" stroke="#739cf8" stroke-width="3" stroke-dasharray="8 4"/>
+<path d="M494 149H586" stroke="#739cf8" stroke-width="3" stroke-dasharray="8 4"/>
+<path d="M494 154H586" stroke="#739cf8" stroke-width="3" stroke-dasharray="8 4"/>
+<rect x="488" y="84" width="104" height="88" rx="6" stroke="#739cf8" stroke-width="1.5"/>
+<g stroke="#739cf8" stroke-width="3" stroke-linecap="round">
+<path d="M224 58V430"/>
+<path d="M651 284H729"/>
+<path d="M651 372H729"/>
+</g></g>
+<g fill="none">
+<path d="M104 96H224C264 96 264 90 304 90H488" stroke="#ff8e5c" stroke-width="2"/>
+<path d="M592 90H636A86 86 0 0 1 722 176V457" stroke="#ff8e5c" stroke-width="2"/>
+</g>
+<path d="M722 463l-5-9h10z" fill="#ff8e5c"/>
+<text x="180" y="186.5" font-size="13" fill="#9198a1" text-anchor="middle">系統呼叫</text>
+<text x="304" y="129" font-size="15" fill="#e6edf3" font-weight="600">程序</text>
+<text x="304" y="148" font-size="13" fill="#9198a1">啟動、建立、結束</text>
+<text x="304" y="253" font-size="15" fill="#e6edf3" font-weight="600">檔案</text>
+<text x="304" y="272" font-size="13" fill="#9198a1">寫入、改名、硬連結</text>
+<text x="304" y="289" font-size="13" fill="#9198a1">讀取憑證檔</text>
+<text x="304" y="377" font-size="15" fill="#e6edf3" font-weight="600">網路</text>
+<text x="304" y="396" font-size="13" fill="#9198a1">對外連線</text>
+<text x="488" y="201" font-size="15" fill="#e6edf3" font-weight="600">環形緩衝區</text>
+<text x="488" y="220" font-size="13" fill="#9198a1">16 MiB</text>
+<text x="488" y="237" font-size="13" fill="#9198a1">上方四分之一</text>
+<text x="488" y="254" font-size="13" fill="#9198a1">保留給程序事件，</text>
+<text x="488" y="271" font-size="13" fill="#9198a1">檔案事件再多</text>
+<text x="488" y="288" font-size="13" fill="#9198a1">也蓋不掉程式啟動</text>
+<text x="744" y="201" font-size="15" fill="#e6edf3" font-weight="600">程序樹</text>
+<text x="744" y="220" font-size="13" fill="#9198a1">誰啟動了誰、在哪個容器、</text>
+<text x="744" y="237" font-size="13" fill="#9198a1">屬於哪個服務</text>
+<text x="744" y="253" font-size="13" fill="#ff8e5c" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">node &gt; sh &gt; id</text>
+<text x="744" y="289" font-size="15" fill="#e6edf3" font-weight="600">規則引擎</text>
+<text x="744" y="308" font-size="13" fill="#9198a1">29 條行為規則、131 條 Sigma</text>
+<text x="744" y="325" font-size="13" fill="#9198a1">IP 情資（選用）</text>
+<text x="744" y="341" font-size="13" fill="#ff8e5c" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">EDR-003 high T1033</text>
+<text x="744" y="377" font-size="15" fill="#e6edf3" font-weight="600">去重與例外</text>
+<text x="744" y="396" font-size="13" fill="#9198a1">移除重複告警與已知誤報</text>
+<text x="744" y="95" font-size="13" fill="#e6edf3" font-weight="600">最小權限</text>
+<text x="744" y="112" font-size="13" fill="#9198a1">檔案系統唯讀，無網路</text>
+<text x="744" y="129" font-size="13" fill="#9198a1">只有 BPF 與 PERFMON</text>
+<text x="744" y="146" font-size="13" fill="#9198a1">只偵測，不阻擋</text>
+<text x="224" y="448" font-size="13" fill="#e6edf3" font-weight="600" text-anchor="middle">eBPF 篩選</text>
+<text x="488" y="377" font-size="15" fill="#e6edf3" font-weight="600">C，CO-RE</text>
+<text x="488" y="396" font-size="13" fill="#9198a1">同一個目的檔</text>
+<text x="488" y="413" font-size="13" fill="#9198a1">適用不同核心</text>
+<path d="M744 164H936" stroke="#343b44" stroke-width="1"/>
+<text x="96" y="100.5" font-size="13" fill="#ff8e5c" font-weight="600" text-anchor="end" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">id</text>
+<rect x="8" y="464" width="944" height="80" rx="10" fill="#1f1815"/>
+<text x="28" y="496" font-size="15" fill="#e6edf3" font-weight="600"><tspan font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="14">node</tspan> 經由 shell 執行了探查命令 <tspan font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="14">id</tspan></text>
+<text x="932" y="496" font-size="13" fill="#9198a1" text-anchor="end">標準輸出，每行一筆 JSON，可接任何日誌系統</text>
+<text x="28" y="524" font-size="14" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace"><tspan fill="#9198a1">{</tspan><tspan fill="#9198a1">"type":</tspan><tspan fill="#e6edf3">"alert"</tspan><tspan fill="#9198a1">,</tspan><tspan fill="#9198a1">"rule":</tspan><tspan fill="#e6edf3">"EDR-003"</tspan><tspan fill="#9198a1">,</tspan><tspan fill="#9198a1">"severity":</tspan><tspan fill="#ff8e5c">"high"</tspan><tspan fill="#9198a1">,</tspan><tspan fill="#9198a1">"attack":</tspan><tspan fill="#e6edf3">["T1033"]</tspan><tspan fill="#9198a1">,</tspan><tspan fill="#9198a1">"chain":</tspan><tspan fill="#e6edf3">"node &gt; sh &gt; id"</tspan><tspan fill="#9198a1">,</tspan><tspan fill="#9198a1">…}</tspan></text>
+</svg>

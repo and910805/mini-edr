@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 264" width="920" height="264" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif" role="img">
+<title>mini-edr、Falco 與 Tracee 的比較</title>
+<rect width="920" height="264" rx="8" fill="#ffffff"/>
+<text x="152" y="119" font-size="13.5" fill="#1f2328" font-weight="700" text-anchor="end">mini-edr</text>
+<text x="152" y="157" font-size="13.5" fill="#1f2328" font-weight="400" text-anchor="end">Falco，全部規則</text>
+<text x="152" y="195" font-size="13.5" fill="#1f2328" font-weight="400" text-anchor="end">Falco，預設規則</text>
+<text x="152" y="233" font-size="13.5" fill="#1f2328" font-weight="400" text-anchor="end">Tracee</text>
+<text x="168" y="32" font-size="15" fill="#1f2328" font-weight="700" text-anchor="start">偵測到的攻擊</text>
+<text x="168" y="52" font-size="11.5" fill="#59636e" font-weight="400" text-anchor="start">175 項未看過的 Atomic 測試</text>
+<text x="168" y="69" font-size="11.5" fill="#59636e" font-weight="400" text-anchor="start">越高越好</text>
+<path d="M168 105h79.2a4.0 4.0 0 0 1 4.0 4.0v12.0a4.0 4.0 0 0 1 -4.0 4.0h-79.2z" fill="#2c5fdb"/>
+<text x="259.2" y="120" font-size="13" fill="#1f2328" font-weight="700" text-anchor="start">74%</text>
+<path d="M168 143h57.4a4.0 4.0 0 0 1 4.0 4.0v12.0a4.0 4.0 0 0 1 -4.0 4.0h-57.4z" fill="#afb8c1"/>
+<text x="237.4" y="158" font-size="13" fill="#1f2328" font-weight="400" text-anchor="start">55%</text>
+<path d="M168 181h13.3a4.0 4.0 0 0 1 4.0 4.0v12.0a4.0 4.0 0 0 1 -4.0 4.0h-13.3z" fill="#afb8c1"/>
+<text x="193.3" y="196" font-size="13" fill="#1f2328" font-weight="400" text-anchor="start">15%</text>
+<path d="M168 219h4.3a4.0 4.0 0 0 1 4.0 4.0v12.0a4.0 4.0 0 0 1 -4.0 4.0h-4.3z" fill="#afb8c1"/>
+<text x="184.3" y="234" font-size="13" fill="#1f2328" font-weight="400" text-anchor="start">7%</text>
+<path d="M167.5 98v148" stroke="#d1d9e0"/>
+<text x="356" y="32" font-size="15" fill="#1f2328" font-weight="700" text-anchor="start">誤報</text>
+<text x="356" y="52" font-size="11.5" fill="#59636e" font-weight="400" text-anchor="start">20 個未看過的正常程式</text>
+<text x="356" y="69" font-size="11.5" fill="#59636e" font-weight="400" text-anchor="start">越低越好</text>
+<path d="M356 105h12.8a4.0 4.0 0 0 1 4.0 4.0v12.0a4.0 4.0 0 0 1 -4.0 4.0h-12.8z" fill="#2c5fdb"/>
+<text x="380.8" y="120" font-size="13" fill="#1f2328" font-weight="700" text-anchor="start">15%</text>
+<path d="M356 143h80.0a4.0 4.0 0 0 1 4.0 4.0v12.0a4.0 4.0 0 0 1 -4.0 4.0h-80.0z" fill="#afb8c1"/>
+<text x="448.0" y="158" font-size="13" fill="#1f2328" font-weight="400" text-anchor="start">75%</text>
+<path d="M356 181h7.2a4.0 4.0 0 0 1 4.0 4.0v12.0a4.0 4.0 0 0 1 -4.0 4.0h-7.2z" fill="#afb8c1"/>
+<text x="375.2" y="196" font-size="13" fill="#1f2328" font-weight="400" text-anchor="start">10%</text>
+<path d="M356 219h7.2a4.0 4.0 0 0 1 4.0 4.0v12.0a4.0 4.0 0 0 1 -4.0 4.0h-7.2z" fill="#afb8c1"/>
+<text x="375.2" y="234" font-size="13" fill="#1f2328" font-weight="400" text-anchor="start">10%</text>
+<path d="M355.5 98v148" stroke="#d1d9e0"/>
+<text x="544" y="32" font-size="15" fill="#1f2328" font-weight="700" text-anchor="start">CPU 時間</text>
+<text x="544" y="52" font-size="11.5" fill="#59636e" font-weight="400" text-anchor="start">相同負載下的秒數</text>
+<text x="544" y="69" font-size="11.5" fill="#59636e" font-weight="400" text-anchor="start">越低越好</text>
+<path d="M544 105h2.8a2.8 2.8 0 0 1 2.8 2.8v14.3a2.8 2.8 0 0 1 -2.8 2.8h-2.8z" fill="#2c5fdb"/>
+<text x="557.7" y="120" font-size="13" fill="#1f2328" font-weight="700" text-anchor="start">0.35</text>
+<path d="M544 143h37.2a4.0 4.0 0 0 1 4.0 4.0v12.0a4.0 4.0 0 0 1 -4.0 4.0h-37.2z" fill="#afb8c1"/>
+<text x="593.2" y="158" font-size="13" fill="#1f2328" font-weight="400" text-anchor="start">2.54</text>
+<path d="M544 181h3.1a3.1 3.1 0 0 1 3.1 3.1v13.8a3.1 3.1 0 0 1 -3.1 3.1h-3.1z" fill="#afb8c1"/>
+<text x="558.2" y="196" font-size="13" fill="#1f2328" font-weight="400" text-anchor="start">0.38</text>
+<path d="M544 219h108.0a4.0 4.0 0 0 1 4.0 4.0v12.0a4.0 4.0 0 0 1 -4.0 4.0h-108.0z" fill="#afb8c1"/>
+<text x="664.0" y="234" font-size="13" fill="#1f2328" font-weight="400" text-anchor="start">6.91</text>
+<path d="M543.5 98v148" stroke="#d1d9e0"/>
+<text x="732" y="32" font-size="15" fill="#1f2328" font-weight="700" text-anchor="start">記憶體</text>
+<text x="732" y="52" font-size="11.5" fill="#59636e" font-weight="400" text-anchor="start">MiB</text>
+<text x="732" y="69" font-size="11.5" fill="#59636e" font-weight="400" text-anchor="start">越低越好</text>
+<path d="M732 105h20.8a4.0 4.0 0 0 1 4.0 4.0v12.0a4.0 4.0 0 0 1 -4.0 4.0h-20.8z" fill="#2c5fdb"/>
+<text x="764.8" y="120" font-size="13" fill="#1f2328" font-weight="700" text-anchor="start">29</text>
+<path d="M732 143h86.6a4.0 4.0 0 0 1 4.0 4.0v12.0a4.0 4.0 0 0 1 -4.0 4.0h-86.6z" fill="#afb8c1"/>
+<text x="830.6" y="158" font-size="13" fill="#1f2328" font-weight="400" text-anchor="start">106</text>
+<path d="M732 181h82.4a4.0 4.0 0 0 1 4.0 4.0v12.0a4.0 4.0 0 0 1 -4.0 4.0h-82.4z" fill="#afb8c1"/>
+<text x="826.4" y="196" font-size="13" fill="#1f2328" font-weight="400" text-anchor="start">101</text>
+<path d="M732 219h108.0a4.0 4.0 0 0 1 4.0 4.0v12.0a4.0 4.0 0 0 1 -4.0 4.0h-108.0z" fill="#afb8c1"/>
+<text x="852.0" y="234" font-size="13" fill="#1f2328" font-weight="400" text-anchor="start">131</text>
+<path d="M731.5 98v148" stroke="#d1d9e0"/>
+</svg>

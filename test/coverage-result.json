@@ -1,0 +1,292 @@
+{
+ "held_out": {
+  "high": 1,
+  "clue": 3,
+  "no alert": 10
+ },
+ "labs": {
+  "React2Shell-CVE-2026-126187": {
+   "level": "high",
+   "alerts": [
+    "high EDR-003",
+    "informational sigma:42df45e7-e6e9-43b5-8f26-bec5b39cc239 System Information Discovery",
+    "low EDR-001",
+    "low EDR-003",
+    "low sigma:b45e3d6f-42c6-47d8-a478-df6bd6cf534c Local System Accounts Discovery Attempt - Linux",
+    "medium sigma:818f7b24-0fba-4c49-a073-8b755573b9c7 Suspicious Web Server Child Process - Linux"
+   ]
+  },
+  "binary-parser-CVE-2026-134814": {
+   "level": "clue",
+   "alerts": [
+    "low EDR-007"
+   ]
+  },
+  "handlebars-CVE-2026-106446": {
+   "level": "none",
+   "alerts": []
+  },
+  "jmespath-php-CVE-2026-54133": {
+   "level": "clue",
+   "alerts": [
+    "low EDR-001",
+    "low EDR-003",
+    "low EDR-007",
+    "low sigma:b45e3d6f-42c6-47d8-a478-df6bd6cf534c Local System Accounts Discovery Attempt - Linux",
+    "medium EDR-005"
+   ]
+  },
+  "i18next-http-middleware-CVE-2026-48714": {
+   "level": "none",
+   "alerts": []
+  },
+  "graphql-tools-CVE-2026-104852": {
+   "level": "none",
+   "alerts": []
+  },
+  "lxml-CVE-2026-41066": {
+   "level": "none",
+   "alerts": []
+  },
+  "spring-ws-CVE-2026-40998": {
+   "level": "none",
+   "alerts": []
+  },
+  "Jellystat-CVE-2026-41167": {
+   "level": "event",
+   "alerts": []
+  },
+  "Django-CVE-2026-132092": {
+   "level": "none",
+   "alerts": []
+  },
+  "mysql2-CVE-2026-139877": {
+   "level": "none",
+   "alerts": []
+  },
+  "cyclonedx-npm-CVE-2026-55849": {
+   "level": "high",
+   "alerts": [
+    "high EDR-003",
+    "low EDR-001",
+    "low EDR-007",
+    "low sigma:b45e3d6f-42c6-47d8-a478-df6bd6cf534c Local System Accounts Discovery Attempt - Linux",
+    "medium EDR-002",
+    "medium sigma:30bcce26-51c5-49f2-99c8-7b59e3af36c7 Execution Of Script Located In Potentially Suspicious Directory"
+   ]
+  },
+  "virtualenv-CVE-2026-113725": {
+   "level": "clue",
+   "alerts": [
+    "low EDR-007"
+   ]
+  },
+  "shell-quote-CVE-2026-102422": {
+   "level": "clue",
+   "alerts": [
+    "low EDR-001",
+    "low EDR-003",
+    "low sigma:b45e3d6f-42c6-47d8-a478-df6bd6cf534c Local System Accounts Discovery Attempt - Linux"
+   ]
+  },
+  "simple-git-CVE-2026-134815": {
+   "level": "high",
+   "alerts": [
+    "high EDR-003",
+    "high EDR-013",
+    "low sigma:b45e3d6f-42c6-47d8-a478-df6bd6cf534c Local System Accounts Discovery Attempt - Linux"
+   ]
+  },
+  "NLTK-CVE-2026-79675": {
+   "level": "clue",
+   "alerts": [
+    "medium EDR-013"
+   ]
+  },
+  "GitPython-CVE-2026-78676": {
+   "level": "high",
+   "alerts": [
+    "high EDR-006",
+    "low EDR-003",
+    "low sigma:b45e3d6f-42c6-47d8-a478-df6bd6cf534c Local System Accounts Discovery Attempt - Linux"
+   ]
+  },
+  "mongoose-CVE-2026-125120": {
+   "level": "none",
+   "alerts": []
+  },
+  "PyMongo-CVE-2026-88029": {
+   "level": "none",
+   "alerts": []
+  },
+  "PHP2Shell-CVE-2026-109618": {
+   "level": "high",
+   "alerts": [
+    "high EDR-003",
+    "high EDR-011",
+    "low EDR-001",
+    "low sigma:b45e3d6f-42c6-47d8-a478-df6bd6cf534c Local System Accounts Discovery Attempt - Linux",
+    "medium EDR-011"
+   ]
+  },
+  "Oj-CVE-2026-54897": {
+   "level": "none",
+   "alerts": []
+  },
+  "Java4Shell-CVE-2026-114938": {
+   "level": "none",
+   "alerts": []
+  },
+  "ruby-json-CVE-2026-141523": {
+   "level": "none",
+   "alerts": []
+  },
+  "CImg-CVE-2026-42144": {
+   "level": "none",
+   "alerts": []
+  },
+  "ujson-CVE-2026-32875": {
+   "level": "none",
+   "alerts": []
+  },
+  "dr_libs-CVE-2026-29022": {
+   "level": "none",
+   "alerts": []
+  },
+  "Pillow-CVE-2026-112393": {
+   "level": "clue",
+   "alerts": [
+    "medium EDR-011"
+   ]
+  },
+  "Gitea-CVE-2026-20896": {
+   "level": "none",
+   "alerts": []
+  },
+  "vm2-CVE-2026-92957": {
+   "level": "clue",
+   "alerts": [
+    "low EDR-001",
+    "low EDR-003",
+    "low sigma:b45e3d6f-42c6-47d8-a478-df6bd6cf534c Local System Accounts Discovery Attempt - Linux",
+    "medium EDR-002"
+   ]
+  },
+  "ConvertX-CVE-2026-59977": {
+   "level": "none",
+   "alerts": []
+  },
+  "hono-CVE-2026-126355": {
+   "level": "none",
+   "alerts": []
+  },
+  "pydantic-ai-CVE-2026-107295": {
+   "level": "event",
+   "alerts": []
+  },
+  "n8n-CVE-2026-65014": {
+   "level": "none",
+   "alerts": []
+  },
+  "strawberry-CVE-2026-35523": {
+   "level": "none",
+   "alerts": []
+  },
+  "fluentd-CVE-2026-44025": {
+   "level": "none",
+   "alerts": []
+  },
+  "Symfony-CVE-2026-118516": {
+   "level": "none",
+   "alerts": []
+  },
+  "cedar-expressjs-CVE-2026-49473": {
+   "level": "none",
+   "alerts": []
+  },
+  "lubelogger-CVE-2026-62277": {
+   "level": "none",
+   "alerts": []
+  },
+  "mcp-ruby-sdk-CVE-2026-33946": {
+   "level": "none",
+   "alerts": []
+  },
+  "Crawl4AI-CVE-2026-53754": {
+   "level": "high",
+   "alerts": [
+    "high EDR-014"
+   ]
+  },
+  "css_parser-CVE-2026-53727": {
+   "level": "event",
+   "alerts": []
+  },
+  "GitLab-CVE-2026-85706": {
+   "level": "none",
+   "alerts": []
+  },
+  "h3-CVE-2026-86253": {
+   "level": "none",
+   "alerts": []
+  },
+  "unzipper-CVE-2026-59972": {
+   "level": "event",
+   "alerts": []
+  },
+  "tornado-CVE-2026-116578": {
+   "level": "none",
+   "alerts": []
+  },
+  "ReactRouter-CVE-2026-139997": {
+   "level": "none",
+   "alerts": []
+  },
+  "Vvveb-CVE-2026-41938": {
+   "level": "high",
+   "alerts": [
+    "high EDR-010"
+   ]
+  },
+  "CodeIgniter4-CVE-2026-48062": {
+   "level": "high",
+   "alerts": [
+    "high EDR-010"
+   ]
+  },
+  "pillow-CVE-2026-112901": {
+   "level": "none",
+   "alerts": []
+  },
+  "addressable-CVE-2026-35611": {
+   "level": "none",
+   "alerts": []
+  },
+  "node-tar-CVE-2026-59873": {
+   "level": "none",
+   "alerts": []
+  },
+  "ws-CVE-2026-140009": {
+   "level": "clue",
+   "alerts": [
+    "medium EDR-011"
+   ]
+  },
+  "urllib3-CVE-2026-97689": {
+   "level": "none",
+   "alerts": []
+  },
+  "PyJWT-CVE-2026-102268": {
+   "level": "none",
+   "alerts": []
+  },
+  "authlib-CVE-2026-96760": {
+   "level": "none",
+   "alerts": []
+  },
+  "lightsaml-CVE-2026-63182": {
+   "level": "none",
+   "alerts": []
+  }
+ }
+}

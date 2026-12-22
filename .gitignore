@@ -1,0 +1,6 @@
+*.o
+intel/*.txt
+test/coverage/
+test/attack-tools/
+test/old/
+__pycache__/

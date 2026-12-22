@@ -1,0 +1,20 @@
+services:
+  mini-edr:
+    build:
+      context: .
+      args: ["VERSION=${VERSION:-dev}"]
+    image: mini-edr
+    container_name: mini-edr
+    command: [-alerts-only]
+    restart: unless-stopped
+    volumes: ["./intel:/intel:ro"] # IP lists from intel/update.py; may be empty
+    pid: host # to list the processes that are already running
+    uts: host # for the host name in the output
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [BPF, PERFMON] # load eBPF programs and attach them; not --privileged
+    security_opt: ["no-new-privileges:true"]
+    logging:
+      driver: json-file
+      options: { max-size: 10m, max-file: "5" }

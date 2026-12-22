@@ -1,0 +1,10 @@
+.git
+.github
+docs/*
+!docs/rules.md
+!docs/rules.en.md
+test
+intel
+*.md
+!sigma/*.md
+**/*.o

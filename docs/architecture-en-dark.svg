@@ -1,0 +1,100 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 552" width="960" height="552" role="img" aria-label="mini-edr architecture: system calls of the containers enter the Linux kernel, eBPF programs let only the needed events pass, a ring buffer carries them to mini-edr, which rebuilds the process tree, applies the rules, removes repetitions and writes one line of JSON per alert" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif"><title>mini-edr architecture: system calls of the containers enter the Linux kernel, eBPF programs let only the needed events pass, a ring buffer carries them to mini-edr, which rebuilds the process tree, applies the rules, removes repetitions and writes one line of JSON per alert</title>
+<text x="8" y="26" font-size="17" fill="#e6edf3" font-weight="600">Containers</text>
+<text x="8" y="47" font-size="13" fill="#9198a1">apps unchanged</text>
+<text x="136" y="26" font-size="17" fill="#e6edf3" font-weight="600">Linux kernel</text>
+<text x="136" y="47" font-size="13" fill="#9198a1">mini-edr's eBPF programs let only the needed events pass</text>
+<text x="640" y="26" font-size="17" fill="#e6edf3" font-weight="600">mini-edr</text>
+<text x="640" y="47" font-size="13" fill="#9198a1">one container beside the others</text>
+<text x="952" y="26" font-size="13" fill="#9198a1" text-anchor="end">Go, one binary</text>
+<rect x="136" y="64" width="472" height="360" rx="10" fill="#151b23"/>
+<g fill="none" stroke="#343b44" stroke-width="1.5">
+<rect x="8" y="64" width="96" height="112" rx="10"/>
+<rect x="8" y="188" width="96" height="112" rx="10"/>
+<rect x="8" y="312" width="96" height="112" rx="10"/>
+<rect x="640" y="64" width="312" height="360" rx="10"/></g>
+<g fill="none" stroke="#9198a1" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+<path transform="translate(44 92)" d="M3 5.5h18v13H3zM3 9.5h18M5.8 7.5h.01M8.3 7.5h.01"/>
+<path transform="translate(44 216)" d="M4.5 6c0-1.7 3.4-3 7.5-3s7.5 1.3 7.5 3-3.4 3-7.5 3-7.5-1.3-7.5-3zM4.5 6v12c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3V6M4.5 12c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3"/>
+<path transform="translate(44 340)" d="M4 6.5L5.5 8 8 5M4 12.5L5.5 14 8 11M4 18.5L5.5 20 8 17M11.5 6.5H20M11.5 12.5H20M11.5 18.5H20"/>
+</g>
+<text x="56" y="142" font-size="14" fill="#e6edf3" font-weight="500" text-anchor="middle">Web, API</text>
+<text x="56" y="266" font-size="14" fill="#e6edf3" font-weight="500" text-anchor="middle">Database</text>
+<text x="56" y="390" font-size="14" fill="#e6edf3" font-weight="500" text-anchor="middle">Worker</text>
+<g fill="none">
+<path d="M104 72H224M104 80H224M104 88H224M104 104H224M104 112H224M104 128H224M104 136H224M104 144H224M104 160H224M104 168H224M104 196H224M104 204H224M104 220H224M104 228H224M104 244H224M104 252H224M104 268H224M104 276H224M104 292H224M104 320H224M104 328H224M104 336H224M104 352H224M104 360H224M104 376H224M104 384H224M104 392H224M104 408H224M104 416H224" stroke="#444c56" stroke-width="1.25"/>
+<rect x="651" y="188" width="78" height="16" rx="4" fill="#1d2b4d" stroke="#739cf8" stroke-width="1.5"/>
+<path d="M104 120H224C264 120 264 95 304 95H488M592 95H636A81 81 0 0 1 717 176V284" stroke="#739cf8" stroke-width="1.5"/>
+<path d="M104 212H224C264 212 264 100 304 100H488M592 100H636A76 76 0 0 1 712 176V284" stroke="#739cf8" stroke-width="1.5"/>
+<path d="M104 152H224C264 152 264 211.5 304 211.5H393.5A28.5 28.5 0 0 0 422 183V182A58 58 0 0 1 480 124H488M592 124H636A52 52 0 0 1 688 176V284" stroke="#739cf8" stroke-width="1.5"/>
+<path d="M104 236H224C264 236 264 216.5 304 216.5H393.5A33.5 33.5 0 0 0 427 183V182A53 53 0 0 1 480 129H488M592 129H636A47 47 0 0 1 683 176V284" stroke="#739cf8" stroke-width="1.5"/>
+<path d="M104 260H224C264 260 264 221.5 304 221.5H393.5A38.5 38.5 0 0 0 432 183V182A48 48 0 0 1 480 134H488M592 134H636A42 42 0 0 1 678 176V284" stroke="#739cf8" stroke-width="1.5"/>
+<path d="M104 344H224C264 344 264 226.5 304 226.5H393.5A43.5 43.5 0 0 0 437 183V182A43 43 0 0 1 480 139H488M592 139H636A37 37 0 0 1 673 176V284" stroke="#739cf8" stroke-width="1.5"/>
+<path d="M104 284H224C264 284 264 338 304 338H411A31 31 0 0 0 442 307V182A38 38 0 0 1 480 144H488M592 144H636A32 32 0 0 1 668 176V284" stroke="#739cf8" stroke-width="1.5"/>
+<path d="M104 368H224C264 368 264 343 304 343H411A36 36 0 0 0 447 307V182A33 33 0 0 1 480 149H488M592 149H636A27 27 0 0 1 663 176V284" stroke="#739cf8" stroke-width="1.5"/>
+<path d="M104 400H224C264 400 264 348 304 348H411A41 41 0 0 0 452 307V182A28 28 0 0 1 480 154H488M592 154H636A22 22 0 0 1 658 176V284" stroke="#739cf8" stroke-width="1.5"/>
+<path d="M678 284V372" stroke="#ff8e5c" stroke-width="1.5"/>
+<path d="M663 284V372" stroke="#ff8e5c" stroke-width="1.5"/>
+</g>
+<rect x="488" y="84" width="104" height="88" rx="6" fill="#0d1117"/>
+<path d="M488 106v-16a6 6 0 0 1 6-6h92a6 6 0 0 1 6 6v16z" fill="#1d2b4d"/>
+<g fill="none">
+<path d="M494 90H586" stroke="#ff8e5c" stroke-width="3" stroke-dasharray="8 4"/>
+<path d="M494 95H586" stroke="#739cf8" stroke-width="3" stroke-dasharray="8 4"/>
+<path d="M494 100H586" stroke="#739cf8" stroke-width="3" stroke-dasharray="8 4"/>
+<path d="M494 124H586" stroke="#739cf8" stroke-width="3" stroke-dasharray="8 4"/>
+<path d="M494 129H586" stroke="#739cf8" stroke-width="3" stroke-dasharray="8 4"/>
+<path d="M494 134H586" stroke="#739cf8" stroke-width="3" stroke-dasharray="8 4"/>
+<path d="M494 139H586" stroke="#739cf8" stroke-width="3" stroke-dasharray="8 4"/>
+<path d="M494 144H586" stroke="#739cf8" stroke-width="3" stroke-dasharray="8 4"/>
+<path d="M494 149H586" stroke="#739cf8" stroke-width="3" stroke-dasharray="8 4"/>
+<path d="M494 154H586" stroke="#739cf8" stroke-width="3" stroke-dasharray="8 4"/>
+<rect x="488" y="84" width="104" height="88" rx="6" stroke="#739cf8" stroke-width="1.5"/>
+<g stroke="#739cf8" stroke-width="3" stroke-linecap="round">
+<path d="M224 58V430"/>
+<path d="M651 284H729"/>
+<path d="M651 372H729"/>
+</g></g>
+<g fill="none">
+<path d="M104 96H224C264 96 264 90 304 90H488" stroke="#ff8e5c" stroke-width="2"/>
+<path d="M592 90H636A86 86 0 0 1 722 176V457" stroke="#ff8e5c" stroke-width="2"/>
+</g>
+<path d="M722 463l-5-9h10z" fill="#ff8e5c"/>
+<text x="180" y="186.5" font-size="13" fill="#9198a1" text-anchor="middle">system calls</text>
+<text x="304" y="129" font-size="15" fill="#e6edf3" font-weight="600">Process</text>
+<text x="304" y="148" font-size="13" fill="#9198a1">start, fork, exit</text>
+<text x="304" y="253" font-size="15" fill="#e6edf3" font-weight="600">File</text>
+<text x="304" y="272" font-size="13" fill="#9198a1">write, rename, link</text>
+<text x="304" y="289" font-size="13" fill="#9198a1">credential files read</text>
+<text x="304" y="377" font-size="15" fill="#e6edf3" font-weight="600">Network</text>
+<text x="304" y="396" font-size="13" fill="#9198a1">outgoing connection</text>
+<text x="488" y="201" font-size="15" fill="#e6edf3" font-weight="600">Ring buffer</text>
+<text x="488" y="220" font-size="13" fill="#9198a1">16 MiB</text>
+<text x="488" y="237" font-size="13" fill="#9198a1">top quarter kept</text>
+<text x="488" y="254" font-size="13" fill="#9198a1">for process events,</text>
+<text x="488" y="271" font-size="13" fill="#9198a1">so a flood of files</text>
+<text x="488" y="288" font-size="13" fill="#9198a1">cannot hide them</text>
+<text x="744" y="201" font-size="15" fill="#e6edf3" font-weight="600">Process tree</text>
+<text x="744" y="220" font-size="13" fill="#9198a1">who started what, in which</text>
+<text x="744" y="237" font-size="13" fill="#9198a1">container, for which service</text>
+<text x="744" y="253" font-size="13" fill="#ff8e5c" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">node &gt; sh &gt; id</text>
+<text x="744" y="289" font-size="15" fill="#e6edf3" font-weight="600">Rule engine</text>
+<text x="744" y="308" font-size="13" fill="#9198a1">29 behaviour rules, 131 Sigma</text>
+<text x="744" y="325" font-size="13" fill="#9198a1">IP lists (optional)</text>
+<text x="744" y="341" font-size="13" fill="#ff8e5c" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">EDR-003 high T1033</text>
+<text x="744" y="377" font-size="15" fill="#e6edf3" font-weight="600">Repeats, exceptions</text>
+<text x="744" y="396" font-size="13" fill="#9198a1">repeats, known false positives</text>
+<text x="744" y="95" font-size="13" fill="#e6edf3" font-weight="600">Least privilege</text>
+<text x="744" y="112" font-size="13" fill="#9198a1">read-only, no network</text>
+<text x="744" y="129" font-size="13" fill="#9198a1">only BPF and PERFMON</text>
+<text x="744" y="146" font-size="13" fill="#9198a1">detects, does not block</text>
+<text x="224" y="448" font-size="13" fill="#e6edf3" font-weight="600" text-anchor="middle">eBPF filter</text>
+<text x="488" y="377" font-size="15" fill="#e6edf3" font-weight="600">C, CO-RE</text>
+<text x="488" y="396" font-size="13" fill="#9198a1">one object file for</text>
+<text x="488" y="413" font-size="13" fill="#9198a1">different kernels</text>
+<path d="M744 164H936" stroke="#343b44" stroke-width="1"/>
+<text x="96" y="100.5" font-size="13" fill="#ff8e5c" font-weight="600" text-anchor="end" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">id</text>
+<rect x="8" y="464" width="944" height="80" rx="10" fill="#1f1815"/>
+<text x="28" y="496" font-size="15" fill="#e6edf3" font-weight="600"><tspan font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="14">node</tspan> ran the discovery command <tspan font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="14">id</tspan> through a shell</text>
+<text x="932" y="496" font-size="13" fill="#9198a1" text-anchor="end">standard output, one JSON record per line, for any log system</text>
+<text x="28" y="524" font-size="14" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace"><tspan fill="#9198a1">{</tspan><tspan fill="#9198a1">"type":</tspan><tspan fill="#e6edf3">"alert"</tspan><tspan fill="#9198a1">,</tspan><tspan fill="#9198a1">"rule":</tspan><tspan fill="#e6edf3">"EDR-003"</tspan><tspan fill="#9198a1">,</tspan><tspan fill="#9198a1">"severity":</tspan><tspan fill="#ff8e5c">"high"</tspan><tspan fill="#9198a1">,</tspan><tspan fill="#9198a1">"attack":</tspan><tspan fill="#e6edf3">["T1033"]</tspan><tspan fill="#9198a1">,</tspan><tspan fill="#9198a1">"chain":</tspan><tspan fill="#e6edf3">"node &gt; sh &gt; id"</tspan><tspan fill="#9198a1">,</tspan><tspan fill="#9198a1">…}</tspan></text>
+</svg>
