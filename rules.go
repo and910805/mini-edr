@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 )
 
 type Alert struct {
@@ -19,14 +20,14 @@ type Alert struct {
 
 var (
 	// Programs that answer requests from outside, or run the code of such a service.
-	reService = regexp.MustCompile(`^(node|nodejs|bun|deno|java|jsvc|php|php-fpm|php-cgi|frankenphp|python|pypy|ruby|perl|dotnet|beam\.smp` +
+	reService = newNameRule(`^(node|nodejs|bun|deno|java|jsvc|php|php-fpm|php-cgi|frankenphp|python|pypy|ruby|perl|dotnet|beam\.smp` +
 		`|nginx|openresty|httpd|httpd\.worker|apache2|lighttpd|caddy|gunicorn|uwsgi` +
 		`|postgres|mysqld|mariadbd|mongod|redis-server|valkey-server|memcached)[0-9.]*t?$`)
-	shells = set("sh", "bash", "dash", "ash", "zsh", "ksh")
+	shells = set("sh", "bash", "rbash", "dash", "ash", "zsh", "ksh", "ksh93", "mksh", "csh", "tcsh", "bsd-csh", "fish")
 	// System tools written in Ruby or Python. They are no services, and changing the system is their job.
 	managers = set("omnibus-ctl", "gitlab-ctl", "chef-client", "cinc-client", "puppet", "ansible-playbook", "salt-minion", "salt-call",
 		"cloud-init", "supervisord", "dpkg-reconfigure", "dpkg-preconfigure", "dnf", "yum", "unattended-upgrade", "unattended-upgrades", "adduser", "addgroup", "deluser", "delgroup",
-		"pam-auth-update", "deb-systemd-helper", "deb-systemd-invoke", "update-rc.d", "add-apt-repository", "fail2ban-server", "certbot")
+		"pam-auth-update", "deb-systemd-helper", "deb-systemd-invoke", "update-rc.d", "add-apt-repository", "fail2ban-server", "fail2ban-client", "certbot")
 
 	// Programs that start on their own, log people in, or are loaded by every program.
 	reSensitive = regexp.MustCompile(`^/etc/(passwd|shadow|group|gshadow|sudoers|crontab|anacrontab|profile|environment|(bash[./])?bashrc|rc\.local|inittab|ld\.so\.(preload|conf|cache))$` +
@@ -42,8 +43,8 @@ var (
 	reShared = regexp.MustCompile(`^/dev/(shm|mqueue|hugepages|pts)/`)
 	reSystem = regexp.MustCompile(`^/(usr/(local/)?)?s?bin/|^/(usr/)?lib(64)?/`)
 	// .htaccess and .user.ini can make a web server run other files as programs.
-	reCode = regexp.MustCompile(`(?i)\.(js|mjs|cjs|php[3-8]?|pht|phtml|phar|jsp|jspx|jspf|war|asp|aspx|ashx|asmx|cshtml|py|rb|pl|cgi|sh|so(\.[0-9.]+)?)$` +
-		`|/\.(htaccess|user\.ini)$`)
+	reCode = regexp.MustCompile(`(?i)\.(js|mjs|cjs|php[3-8]?|pht|phtml|phar|jsp|jspx|jspf|war|asp|aspx|ashx|asmx|cshtml|pyc?|rb|pl|cgi|sh|so(\.[0-9.]+)?)$` +
+		`|/\.(htaccess|user\.ini)$|/(site|dist)-packages/[^/]+\.pth$`) // Python runs lines of .pth there; others are often models
 	// The ones that a web server runs for whoever asks for their address.
 	rePage = regexp.MustCompile(`(?i)\.(php[3-8]?|pht|phtml|phar|jsp|jspx|jspf|war|asp|aspx|ashx|asmx|cshtml|cgi|pl)$|/\.(htaccess|user\.ini)$`)
 	reTemp = regexp.MustCompile(`^(/tmp|/var/tmp|/dev/shm)/`)
@@ -53,6 +54,7 @@ var (
 	reEscape     = regexp.MustCompile(`/kernel/(core_pattern|modprobe|hotplug)$|/sys/kernel/uevent_helper$|/release_agent$|/binfmt_misc/register$`)
 	reSysrq      = regexp.MustCompile(`/proc/sysrq-trigger$`)
 	rePyCache    = regexp.MustCompile(`/__pycache__/[^/]+\.pyc(\.\d+)?$`)
+	reLibrary    = regexp.MustCompile(`\.so(\.[0-9.]+)?$`)                                            // links to these are usual
 	reDescriptor = regexp.MustCompile(`^(/proc/(self|thread-self|\d+)/(task/\d+/)?fd/|/dev/fd/)\d+$`) // a file without a name
 	reProcMem    = regexp.MustCompile(`(^|/)proc/\d+/(task/\d+/)?mem$`)
 
@@ -80,78 +82,118 @@ func firstWord(args []string) int {
 	return 0
 }
 
+// memo remembers the answers of a function about names, because the same few programs start all the time.
+type memo[T any] struct {
+	ask   func(string) T
+	lock  sync.Mutex
+	known map[string]T
+}
+
+func remember[T any](ask func(string) T) *memo[T] { return &memo[T]{ask: ask, known: map[string]T{}} }
+
+func (m *memo[T]) of(name string) T {
+	m.lock.Lock()
+	defer m.lock.Unlock()
+	answer, ok := m.known[name]
+	if !ok {
+		if len(m.known) >= 1000 {
+			clear(m.known)
+		}
+		answer = m.ask(name)
+		m.known[name] = answer
+	}
+	return answer
+}
+
+// nameRule is a regular expression for names, with a memory.
+type nameRule struct {
+	*regexp.Regexp
+	*memo[bool]
+}
+
+func newNameRule(expression string) nameRule {
+	re := regexp.MustCompile(expression)
+	return nameRule{re, remember(re.MatchString)}
+}
+
+func (r nameRule) MatchString(name string) bool { return r.of(name) }
+
 func isService(p *Proc, more map[string]bool) bool {
 	if more[p.Image] {
 		return true
 	}
-	if !reService.MatchString(p.Image) {
-		return false
-	}
-	i := firstWord(p.Args)
-	return i == 0 || !managers[path.Base(p.Args[i])] && p.Args[i] != "/usr/share/debconf/frontend"
+	return reService.MatchString(p.Image) && !(p.command.harmless(p) && !p.command.module &&
+		(managers[path.Base(p.command.script)] || p.command.script == "/usr/share/debconf/frontend"))
 }
 
 // --- package managers -------------------------------------------------------------------
 
 var (
-	installers = set("npm", "npm-cli.js", "yarn", "yarn.js", "pnpm", "pnpm.cjs", "bun", "deno", "pip", "uv", "poetry",
-		"gem", "bundle", "bundler", "composer", "composer.phar")
+	installers   = set("npm", "npx", "yarn", "yarnpkg", "pnpm", "pnpx", "bun", "deno", "pip", "uv", "poetry", "gem", "bundle", "bundler", "composer")
 	installWords = set("install", "i", "ci", "clean-install", "add", "update", "upgrade", "up", "rebuild", "remove", "uninstall", "sync", "link",
 		"dedupe", "create", "init", "dlx", "wheel", "download", "cache", "require")
+	// These also run scripts and files, and take any other word for the name of one.
+	runtimeWords = map[string]map[string]bool{
+		"bun":  set("install", "i", "ci", "add", "a", "update", "remove", "rm", "uninstall", "link", "unlink", "create", "c", "init", "pm"),
+		"deno": set("install", "i", "add", "remove", "uninstall", "cache", "init", "upgrade", "update", "outdated"),
+	}
+	// These run the scripts in package.json with a shell. Others run a program in their own process, as in "bundle exec puma".
+	runners  = set("npm", "npx", "yarn", "yarnpkg", "pnpm", "pnpx", "bun", "deno")
+	runWords = set("run", "run-script", "start", "stop", "restart", "test", "exec", "x")
+	reAsks   = regexp.MustCompile(`^(--version|-v|-V|--help|-h)$`)
 )
 
 // Options whose value is the next word, as in "npm --prefix client install".
 var reInstallerValue = regexp.MustCompile(`^(--(prefix|cwd|dir|directory|project|filter|workspace|loglevel|registry|cache|cache-dir|userconfig|gemfile|python)|-C|-F)$`)
 
-// installerName turns "/usr/bin/pip3.13" into "pip".
-func installerName(s string) string {
-	s = path.Base(s)
-	if strings.HasPrefix(s, "pip") {
-		s = strings.TrimRight(s, "0123456789.")
-	}
-	return s
-}
+var reVersion = regexp.MustCompile(`(-cli)?(-?[0-9][0-9.]*)?(\.([cm]?js|phar))?$`)
 
-// isInstaller recognises package managers. Writing programs is their job, so that alone
-// is not suspicious. The arguments of a shell are not looked at: an attacker chooses them.
-func isInstaller(p *Proc) (self, children bool) {
-	if shells[p.Image] {
-		return false, false
+// installerName turns "/usr/bin/pip3.13" into "pip", and "npm-cli.js" into "npm".
+func installerName(s string) string { return withoutVersion.of(path.Base(s)) }
+
+var withoutVersion = remember(func(name string) string { return reVersion.ReplaceAllString(name, "") })
+
+func isManager(name string) bool { return installers[installerName(name)] }
+
+// isInstaller recognises package managers. Writing programs is their job, so that alone is not suspicious.
+// An attacker chooses the arguments, so they only count if the package manager is what runs: not for a shell,
+// and not for "python3 -c 'code' npm install".
+func isInstaller(p *Proc) (name string, self, children bool) {
+	if len(p.loader) > 0 { // which can load other code with it, and nobody starts a package manager like that
+		return "", false, false
 	}
 	name, rest := installerName(p.Image), p.Args[min(1, len(p.Args)):]
-	if !installers[name] || name == "bun" || name == "deno" {
-		for i, a := range rest { // "node /usr/bin/npm install" or "python -m pip install"
-			if a == "-m" && i+1 < len(rest) {
-				if m := rest[i+1]; m == "venv" || m == "ensurepip" {
-					return true, true
-				}
-				name, rest = installerName(rest[i+1]), rest[i+2:]
-				break
-			}
-			if !strings.HasPrefix(a, "-") {
-				if b := installerName(a); installers[b] || b == "npx" || b == "npx-cli.js" {
-					name, rest = b, rest[i+1:]
-				}
-				break
-			}
+	if reService.MatchString(p.Image) { // "node /usr/bin/npm install", "python -m pip install" or "bun install"
+		c := p.command
+		if !c.harmless(p) {
+			return "", false, false
+		}
+		if script := path.Base(c.script); c.module && (script == "venv" || script == "ensurepip") {
+			return script, true, true
+		} else if isManager(script) {
+			name, rest = installerName(script), c.rest
 		}
 	}
-	if name == "npx" || name == "npx-cli.js" { // installs a program, then runs it
-		return true, false
-	}
 	if !installers[name] {
-		return false, false
+		return "", false, false
+	}
+	if name == "npx" || name == "pnpx" { // installs a program, then runs it
+		return name, true, false
 	}
 	for i, a := range rest {
-		if i > 0 && (reInstallerValue.MatchString(rest[i-1]) || strings.HasPrefix(name, "composer") && rest[i-1] == "-d" || strings.HasPrefix(name, "npm") && rest[i-1] == "-w") {
+		if i > 0 && (reInstallerValue.MatchString(rest[i-1]) || name == "composer" && rest[i-1] == "-d" || name == "npm" && rest[i-1] == "-w") {
 			continue
 		}
 		if !strings.HasPrefix(a, "-") && !(name == "uv" && a == "pip") {
-			return installWords[a], installWords[a]
+			words := runtimeWords[name]
+			if words == nil {
+				words = installWords
+			}
+			return name, words[a], words[a]
 		}
 	}
-	yarn := strings.HasPrefix(name, "yarn")
-	return yarn, yarn
+	yarn := (name == "yarn" || name == "yarnpkg") && !slices.ContainsFunc(rest, reAsks.MatchString)
+	return name, yarn, yarn
 }
 
 // Package managers of the system. EDR-022 reports that a service uses them.
@@ -186,8 +228,9 @@ func installsPackages(p *Proc) bool {
 
 // --- programs ---------------------------------------------------------------------------
 
-// Programs that only start another one.
-var wrappers = set("env", "timeout", "nice", "ionice", "nohup", "setsid", "stdbuf", "sudo", "gosu", "su-exec", "tini", "dumb-init")
+// Programs that only start another one, or are used for that.
+var wrappers = set("env", "timeout", "nice", "ionice", "nohup", "setsid", "stdbuf", "sudo", "gosu", "su-exec", "tini", "dumb-init",
+	"time", "flock", "watch", "xargs", "find", "awk", "gawk", "mawk", "script", "taskset", "chrt", "start-stop-daemon", "run-parts", "chroot", "unshare", "setpriv", "setarch")
 
 // starter returns the program that p was started by. Wrappers are passed over, and helpers
 // that replace themselves with p, like jspawnhelper in Java 17.
@@ -204,12 +247,17 @@ func starter(p *Proc) *Proc {
 
 // shellCommand returns the text given to "sh -c".
 func shellCommand(args []string) string {
-	for i := 1; i < len(args)-1; i++ {
-		if strings.HasPrefix(args[i], "-") && !strings.HasPrefix(args[i], "--") && strings.Contains(args[i], "c") {
-			if args[i+1] == "--" && i+2 < len(args) { // system() and popen() since glibc 2.38
-				return args[i+2]
-			}
+	found := false
+	for i := 1; i < len(args); i++ {
+		switch a := args[i]; {
+		case found && a == "--" && i+1 < len(args): // system() and popen() since glibc 2.38
 			return args[i+1]
+		case strings.HasPrefix(a, "-") && !strings.HasPrefix(a, "--"):
+			if found = found || strings.Contains(a, "c"); found && strings.HasSuffix(a, "o") && len(a) == 2 { // "-c -o pipefail command"
+				i++
+			}
+		case found && !strings.HasPrefix(a, "-") && !strings.HasPrefix(a, "+"):
+			return a
 		}
 	}
 	return ""
@@ -382,8 +430,21 @@ func checkExec(p *Proc) []Alert {
 		}
 		out = append(out, found...)
 	}
-	if p.Origin != "" && (p.File != p.Path && reDescriptor.MatchString(p.File) || reDescriptor.MatchString(scriptArgument(p))) {
-		out = append(out, Alert{Rule: "EDR-015", Severity: "medium", Reason: p.Origin + " started a script through an open file; it may exist only in memory"})
+	runs := p.Installer || slices.ContainsFunc(p.Args, func(a string) bool { return runWords[a] })
+	if runs && p.manager != "" && parent != nil && parent.Origin != "" && !parent.Installer && !parent.script {
+		// Much of what follows is not reported, so this is.
+		out = append(out, Alert{Rule: "EDR-022", Severity: "low", Reason: parent.Origin + " started a package manager (" + p.manager + ")", Attack: []string{"T1105"}})
+	}
+	if p.Origin != "" && (p.File != p.Path && reDescriptor.MatchString(p.File) || reDescriptor.MatchString(p.command.script) || len(p.loader) > 0 && reDescriptor.MatchString(p.Path)) {
+		out = append(out, Alert{Rule: "EDR-015", Severity: "medium", Reason: p.Origin + " started a script or program through an open file; it may exist only in memory"})
+	}
+	if p.unclear && p.Origin != "" {
+		out = append(out, Alert{Rule: "EDR-015", Severity: "medium", Reason: p.Origin + " started a program in a way that hides which one it is (" + p.Image + ")", Attack: []string{"T1036"}})
+	} else if p.command.hidden && p.byService && !p.Installer {
+		out = append(out, Alert{Rule: "EDR-015", Severity: "medium", Reason: p.Origin + " started a script in a way that hides which one it is, with " + p.Image, Attack: []string{"T1036"}})
+	} else if len(p.loader) > 0 && p.Origin != "" && !reDescriptor.MatchString(p.Path) {
+		// Rarely needed. It starts files that may not be run, and the name of the process is that of the loader.
+		out = append(out, Alert{Rule: "EDR-015", Severity: "low", Reason: p.Origin + " started " + p.Image + " through the dynamic loader", Attack: []string{"T1036"}})
 	}
 	if p.Unlinked && p.Origin != "" {
 		out = append(out, Alert{Rule: "EDR-015", Severity: "high", Reason: p.Origin + " started a program that has no file on disk"})
@@ -391,49 +452,33 @@ func checkExec(p *Proc) []Alert {
 	return out
 }
 
+type (
+	optionWithValue struct{ program, option *regexp.Regexp }
+	optionsOf       struct{ program, options *regexp.Regexp }
+)
+
 // The options of shells and interpreters whose value is the next word.
-var valueOptions = []struct{ program, option *regexp.Regexp }{
-	{regexp.MustCompile(`^(ba|da|a|z|k)?sh$`), regexp.MustCompile(`^([-+][a-zA-Z]*[oO]|--rcfile|--init-file)$`)},
-	{regexp.MustCompile(`^(python|pypy)`), regexp.MustCompile(`^-[WX]$`)},
+var valueOptions = []optionWithValue{
+	{regexp.MustCompile(`sh(93)?$`), regexp.MustCompile(`^([-+][a-zA-Z]*[oO]|--rcfile|--init-file)$`)},
+	{regexp.MustCompile(`^(python|pypy)`), regexp.MustCompile(`^-[a-zA-Z]*[WX]$|^--check-hash-based-pycs$`)},
 	{regexp.MustCompile(`^php`), regexp.MustCompile(`^-[dcz]$`)},
 	{regexp.MustCompile(`^(perl|ruby)`), regexp.MustCompile(`^-I$`)},
+	{regexp.MustCompile(`^node`), regexp.MustCompile(`^(-[rCc]|--(require|import|loader|experimental-loader|conditions|title|env-file|input-type))$`)},
+	{regexp.MustCompile(`^(bun|deno)$`), regexp.MustCompile(`^--cwd$`)},
 }
 
-// scriptArgument returns the file that a shell or interpreter was told to run, as in "sh file".
-func scriptArgument(p *Proc) string {
-	_, script := startOptions(p)
-	return script
-}
+// The first option in a word that takes the rest of it, or the next word: code or a module.
+var rePythonOption = regexp.MustCompile(`^-[bBdEhiIOPqRsSuvVx?]*([cm])(.*)$`)
 
-// startOptions returns the options in front of the script, and the script.
-func startOptions(p *Proc) (options []string, script string) {
-	if !p.Service && !shells[p.Image] {
-		return nil, ""
-	}
-	args := p.Args
-	if len(args) > 0 && multicall[path.Base(args[0])] { // "busybox sh file"
-		args = args[1:]
-	}
-	var value *regexp.Regexp
-	for _, v := range valueOptions {
-		if v.program.MatchString(p.Image) {
-			value = v.option
-		}
-	}
-	for i := 1; i < len(args); i++ {
-		a := args[i]
-		switch {
-		case shells[p.Image] && len(a) > 1 && a[0] == '-' && a[1] != '-' && strings.Contains(a, "c"), a == "-c" && isPython(p):
-			return append(options, a), "" // what follows is a command, not a file
-		case !strings.HasPrefix(a, "-") && !(shells[p.Image] && strings.HasPrefix(a, "+")):
-			return options, absolute(p.Cwd, a)
-		}
-		options = append(options, a)
-		if value != nil && value.MatchString(a) {
-			i++
-		}
-	}
-	return options, ""
+// Options that cannot make an interpreter run other code, each word followed by a zero byte. See harmless.
+var harmlessOptions = []optionsOf{
+	{regexp.MustCompile(`^(python|pypy)`), regexp.MustCompile(`^(-[bBdEIOPqRsSuvx]+\x00|-W\x00?\w+(:[^:\x00]*(:\w*)?)?\x00|-X\x00?(dev|utf8(=[01])?|importtime|faulthandler|(frozen_modules|no_debug_ranges|int_max_str_digits|gil|warn_default_encoding)(=\w+)?)\x00)*(-[bBdEIOPqRsSuvx]*m[^\x00]*\x00)?$`)},
+	{regexp.MustCompile(`^perl`), regexp.MustCompile(`^(-[wWTtU]+\x00)*$`)},
+	{regexp.MustCompile(`^ruby`), regexp.MustCompile(`^(-(w|W\d?|W:[\w-]+|U|S)\x00|--(disable|enable)[=-][\w,-]+\x00|--[yz]?jit\x00)*$`)},
+	{regexp.MustCompile(`^php`), regexp.MustCompile(`^(-[nq]+\x00|-d\x00?(memory_limit|allow_url_fopen|phar\.readonly|max_execution_time|error_reporting|display_errors|date\.timezone|detect_unicode|default_socket_timeout|xdebug\.mode|opcache\.enable(_cli)?)(=[^\x00\n]*)?\x00)*$`)},
+	{regexp.MustCompile(`^node`), regexp.MustCompile(`^(--(no-)?(warnings|deprecation|enable-source-maps|expose[-_]gc|trace-(warnings|deprecation|uncaught|exit)|preserve-symlinks(-main)?|openssl-legacy-provider|pending-deprecation|throw-deprecation|abort-on-uncaught-exception|use-(bundled|openssl|system)-ca|jitless|permission|node-snapshot|addons|network-family-autoselection|optimize-for-size|insecure-http-parser|tls-(min|max)-v1\.[0-3]|experimental-(vm-modules|json-modules|require-module|strip-types|fetch|wasm-modules|global-navigator|global-webcrypto|websocket|repl-await|detect-module|sqlite|webstorage))\x00` +
+		`|--(max[-_]old[-_]space[-_]size|max[-_]semi[-_]space[-_]size|stack[-_]size|max-http-header-size|dns-result-order|unhandled-rejections|disable-warning|stack-trace-limit|disable-proto)=[^\x00]*\x00)*$`)},
+	{regexp.MustCompile(`^(bun|deno)$`), regexp.MustCompile(`^(--(silent|quiet|verbose|cwd=[^\x00]*)\x00|-q\x00|--cwd\x00[^\x00]*\x00)*$`)},
 }
 
 func isPython(p *Proc) bool {
@@ -451,7 +496,7 @@ func actor(p *Proc) string {
 }
 
 func isAccountTool(p *Proc) bool {
-	return accounts[p.Image] && (p.seeded || reSystem.MatchString(p.Path))
+	return accounts[p.Image] && p.ofSystem()
 }
 
 func checkFile(p *Proc, e Event) []Alert {
@@ -485,7 +530,7 @@ func checkFile(p *Proc, e Event) []Alert {
 	case reDevice.MatchString(e.Path) && !reShared.MatchString(e.Path):
 		return []Alert{{Rule: "EDR-004", Severity: "medium", Reason: actor(p) + " wrote a regular file in /dev"}}
 	case reCode.MatchString(e.Path):
-		if strings.Contains(e.Path, "/.cache/") && !rePage.MatchString(e.Path) { // generated by the program itself
+		if rePyCache.MatchString(e.Path) || strings.Contains(e.Path, "/.cache/") && !rePage.MatchString(e.Path) { // generated by the program itself
 			return []Alert{{Rule: "EDR-005", Severity: "low", Reason: actor(p) + " wrote a program file to a cache"}}
 		}
 		return []Alert{{Rule: "EDR-005", Severity: "medium", Reason: actor(p) + " wrote a program file"}}
@@ -581,7 +626,11 @@ func checkRename(p *Proc, e Event) []Alert {
 		return []Alert{{Rule: "EDR-010", Severity: "high", Reason: p.Origin + " stored an uploaded file under a name that can be run"}}
 	}
 	// A second name for a file with credentials would hide a later read.
-	return slices.Concat(checkFile(p, e), checkRead(p, e.From), checkTraces(p, e.From, "renamed"))
+	out := slices.Concat(checkFile(p, e), checkRead(p, e.From), checkTraces(p, e.From, "renamed"))
+	if p.Origin != "" && !p.Installer && reSystem.MatchString(e.From) && !reSystem.MatchString(e.Path) && saysMuch(path.Base(e.From)) {
+		out = append(out, Alert{Rule: "EDR-006", Severity: "medium", Reason: actor(p) + " gave a program of the system another name: " + e.From, Attack: []string{"T1036.003"}})
+	}
+	return out
 }
 
 // secretNames are the names of files with credentials. The kernel side reports
@@ -605,7 +654,7 @@ var (
 )
 
 func checkRead(p *Proc, file string) []Alert {
-	if p.Origin == "" || isAccountTool(p) || p.Image == "ps" && (p.seeded || reSystem.MatchString(p.Path)) && !slices.ContainsFunc(p.Args[min(1, len(p.Args)):], rePsEnv.MatchString) || reOwnSecret.MatchString(p.Image+" "+file) {
+	if p.Origin == "" || isAccountTool(p) || p.Image == "ps" && p.ofSystem() && !slices.ContainsFunc(p.Args[min(1, len(p.Args)):], rePsEnv.MatchString) || reOwnSecret.MatchString(p.Image+" "+file) {
 		return nil
 	}
 	switch {
@@ -620,7 +669,7 @@ func checkRead(p *Proc, file string) []Alert {
 	case strings.HasSuffix(file, "/.ssh/known_hosts"), strings.HasSuffix(file, "/.ssh/authorized_keys"):
 		return []Alert{{Rule: "EDR-012", Severity: "medium", Reason: actor(p) + " read which machines or people ssh knows", Attack: []string{"T1552.004", "T1018"}}}
 	case reSecret.MatchString(file):
-		if name := path.Base(file); (name == ".npmrc" || name == ".pypirc") && usesInstaller(p) {
+		if name := path.Base(file); (name == ".npmrc" || name == ".pypirc") && (p.Installer || p.manager != "") {
 			return nil
 		}
 		return []Alert{{Rule: "EDR-012", Severity: "medium", Reason: actor(p) + " read a file with credentials"}}
@@ -642,7 +691,7 @@ func checkLink(p *Proc, e Event) []Alert {
 		return []Alert{{Rule: "EDR-004", Severity: "high", Reason: actor(p) + " put a link in place of a system or login file"}}
 	case !installs && reSettings.MatchString(e.Path):
 		return []Alert{{Rule: "EDR-004", Severity: "medium", Reason: actor(p) + " put a link in place of a setting of the system"}}
-	case !installs && rePage.MatchString(e.Path):
+	case !installs && reCode.MatchString(e.Path) && !reLibrary.MatchString(e.Path):
 		return []Alert{{Rule: "EDR-005", Severity: "medium", Reason: actor(p) + " created a link with the name of a program file"}}
 	case e.From == "":
 		return []Alert{{Rule: "EDR-029", Severity: "medium", Reason: actor(p) + " created a link to a name that is too long to show"}}
@@ -653,13 +702,6 @@ func checkLink(p *Proc, e Event) []Alert {
 		return nil
 	}
 	return []Alert{{Rule: "EDR-029", Severity: "medium", Reason: actor(p) + " created a link to " + e.From, Attack: []string{"T1552.001"}}}
-}
-
-// usesInstaller is true for a package manager, whatever it was told to do.
-func usesInstaller(p *Proc) bool {
-	i := firstWord(p.Args)
-	known := func(name string) bool { return installers[name] || name == "npx" || name == "npx-cli.js" }
-	return p.Installer || known(installerName(p.Image)) || i > 0 && known(installerName(p.Args[i]))
 }
 
 // Signals that mean the program itself failed, as after a memory error.

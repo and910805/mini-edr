@@ -13,7 +13,7 @@ The version of the format is `schema` 1, shown in the `ready` record. New fields
 | `ready` | the sensor starts watching | yes |
 | `exec` | a program starts | |
 | `file` | a regular file is opened for writing | |
-| `rename` | a file is renamed or gets a hard link | |
+| `rename` | a file or symbolic link is renamed, or a file gets a hard link | |
 | `symlink` | a symbolic link is created | |
 | `read` | a file with credentials is opened for reading | |
 | `delete` | a log or a command history is deleted | |
@@ -23,6 +23,7 @@ The version of the format is `schema` 1, shown in the `ready` record. New fields
 | `crash` | a process ends because of SIGSEGV or a similar signal | |
 | `connect` | `connect()` is called for an IP address, whether it succeeds or not | |
 | `alert` | a rule matches; has all fields of the event that caused it | yes |
+| `response` | a program was paused, released or ended, or a false alarm was remembered or removed; only with `-state` | yes |
 | `stats` | every minute, and also when lost events are noticed and when the sensor stops | yes |
 
 ## Fields of every record
@@ -45,6 +46,7 @@ In every record except `ready` and `stats`.
 | `uid` | the user ID as seen by the host |
 | `chain` | what started what inside the container, oldest first, at most 8, for example `node > sh > id` |
 | `exe` | path of the program; only its name if it was running before the sensor started |
+| `link` | the name used to start the program, if the program is really called something else, as when `/tmp/x` leads to `/bin/sh`. `exe` (or `script`) is the real path then |
 | `script` | path of the script, if one was run; `exe` is then the interpreter |
 | `args` | the command line, at most 2,048 bytes |
 | `args_truncated` | the command line was longer, and `args` is incomplete |
@@ -71,6 +73,7 @@ Paths start at the root of the container, also for a process that changed its ro
 
 | Field | Meaning |
 |---|---|
+| `alert_id` | number of the alert. With `-state`, it does not come again after a restart; without, it starts at 1 |
 | `rule` | `EDR-001` to `EDR-029`, or `sigma:<rule ID>` |
 | `severity` | `critical`, `high`, `medium`, `low` or `informational` |
 | `reason` | explanation, or the title of the Sigma rule |
@@ -81,6 +84,20 @@ Paths start at the root of the container, also for a process that changed its ro
 ```json
 {"type":"alert","time":"2026-12-22T17:46:12.478351Z","host":"web1","rule":"EDR-003","severity":"high","reason":"node ran the discovery command id through a shell","attack":["T1033"],"container":"b729404ef2f2","container_id":"b729404ef2f2…","pid":3292,"process_id":"3292-55956389944763","ppid":3291,"parent_process_id":"3291-55956388561604","uid":0,"chain":"node > sh > id","exe":"/usr/bin/id","args":["id"],"cwd":"/app","parent_args":["/bin/sh","-c","id"]}
 ```
+
+## response
+
+See [response and notifications](respond.en.md).
+
+| Field | Meaning |
+|---|---|
+| `action` | `paused`, `released`, `killed`; `ended`: by itself; `resumed`: another program resumed it, and it was paused again; `skipped`: not paused, because the alert is about the service itself or the program had ended; `failed`: could not be paused; `allowed`: a false alarm was remembered; `forgotten`: it was removed |
+| `hold` | number of what is paused |
+| `alert_id` | the alert that this is about |
+| `scope` | `program` or `container` |
+| `by` | the rule that caused it, or `user` for your decisions |
+| `processes_held` | how many processes are paused |
+| `message` | explanation |
 
 ## ready
 

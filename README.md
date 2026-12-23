@@ -1,11 +1,11 @@
 <h1 align="center">mini-edr</h1>
-<p align="center"><b>Linux 容器的執行期威脅偵測</b><br>在核心觀察每一次程式啟動、檔案寫入與對外連線，找出正在發生的入侵。</p>
+<p align="center"><b>Linux 容器的執行期威脅偵測與處置</b><br>在核心觀察每一次程式啟動、檔案寫入與對外連線，找出正在發生的入侵；可先暫停可疑的程式，由你決定放行或終止。</p>
 <p align="center">
 <a href="https://github.com/and910805/mini-edr/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/and910805/mini-edr/actions/workflows/ci.yml/badge.svg"></a>
 <a href="https://github.com/and910805/mini-edr/releases"><img alt="Release" src="https://img.shields.io/github/v/release/and910805/mini-edr"></a>
 <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue"></a>
 </p>
-<p align="center"><b>中文</b>｜<a href="README.en.md">English</a>｜<a href="#快速開始">快速開始</a>｜<a href="docs/rules.md">偵測規則</a>｜<a href="ATTACK-TESTS.md">實測與比較</a></p>
+<p align="center"><b>中文</b>｜<a href="README.en.md">English</a>｜<a href="#快速開始">快速開始</a>｜<a href="docs/rules.md">偵測規則</a>｜<a href="docs/respond.md">處置與通知</a>｜<a href="ATTACK-TESTS.md">實測與比較</a></p>
 
 ![一次實際攻擊的告警：程式碼注入後執行探查命令、讀取密碼檔、寫入程式檔、執行放入的程式、連線到雲端 metadata 服務](docs/alerts.svg)
 
@@ -13,7 +13,7 @@
 
 | 偵測規則 | 攻擊偵測率 | 誤報 | 記憶體 | 映像檔 |
 |:---:|:---:|:---:|:---:|:---:|
-| **160 條** | **74%**<br><sub>175 項未看過的 Atomic Red Team 測試</sub> | **15%**<br><sub>20 個未看過的正常程式，沒有「高」級</sub> | **29 MiB** | **2.5 MB**<br><sub>解壓縮後 6 MB</sub> |
+| **160 條** | **74%**<br><sub>175 項未看過的 Atomic Red Team 測試</sub> | **15%**<br><sub>20 個未看過的正常程式，沒有「高」級</sub> | **29 MiB** | **4.4 MB**<br><sub>解壓縮後 11 MB</sub> |
 
 ## 產品介紹
 
@@ -23,7 +23,7 @@
 
 | 適合 | 不適合 |
 |---|---|
-| 以 Docker 執行網站、API 與資料庫，想掌握執行期狀況的團隊 | 需要自動阻擋或隔離：mini-edr 只偵測，不阻擋 |
+| 以 Docker 執行網站、API 與資料庫，想掌握執行期狀況的團隊 | 需要在動作發生前阻擋：mini-edr 在告警出現後才暫停程式，已完成的動作不會復原 |
 | 需要輕量感測器，並已有日誌系統可接收 JSON 的環境 | 需要集中管理大量主機的操作介面 |
 | 資安研究、教學與漏洞重現 | Windows 或 macOS 的端點防護 |
 
@@ -60,6 +60,10 @@
 
 完整欄位見[輸出格式](docs/events.md)。
 
+**主控台（選用）**：告警出現時先暫停可疑的程式，再由你決定。這張圖是服務經由 shell 執行 `whoami` 之後的畫面，服務本身仍在運作。
+
+![主控台：一個程式已暫停並等待決定，可以放行、標記為誤報或終止](docs/console-zh.jpg)
+
 ## 功能介紹
 
 | 功能 | 說明 |
@@ -69,6 +73,9 @@
 | **29 條行為規則** | 針對容器中的入侵行為撰寫，每條都有[說明、常見的正常情況與 ATT&CK 編號](docs/rules.md) |
 | **131 條 Sigma 規則** | 內建 [SigmaHQ](https://github.com/SigmaHQ/sigma) 社群規則，內容未修改，告警附上作者與出處 |
 | **IP 情資（選用）** | 比對 Spamhaus DROP、Feodo Tracker、IPsum 或自訂清單 |
+| **暫停與放行（選用）** | 暫停服務啟動的可疑程式，服務本身繼續運作。由你決定放行或終止，被暫停的程式放行後從原處繼續。見[處置與通知](docs/respond.md) |
+| **通知（選用）** | 將告警送到 Slack、Discord、Telegram 或任何接受 JSON 的網址，內容不含命令列 |
+| **記住誤報（選用）** | 確認是誤報後，相同的告警不再出現，也不再暫停；隨時可以移除 |
 | **例外清單** | 以 YAML 記錄已知誤報與原因，可限定啟動關係、命令、路徑或位址 |
 | **告警控管** | 相同告警一分鐘內只輸出一次；大量告警會限流，避免攻擊者淹沒日誌 |
 | **自我監控** | 每分鐘輸出事件數與遺失數。來不及檢查的事件會計數，不會隱藏 |
@@ -119,13 +126,13 @@
 - **只看「高」級時，Falco 全部規則偵測較多**（51%，mini-edr 37%），但 20 個未看過的正常程式中有 10 個出現「高」級誤報，mini-edr 沒有。
 - 攻擊都由一個代表網站服務的程式啟動。**mini-edr 只判斷服務啟動的程式**；從 `docker exec` 或 ssh 執行同樣的命令時，告警會少很多，而 Falco 與 Tracee 監看所有程式。
 - event-generator 是 Falco 自己的測試工具，Falco 開啟全部規則時在這一欄領先。mini-edr 的規則則是參考三個「開發用」欄位的內容寫成的。
-- 數字來自作者在一台電腦上對 v0.1.0 的一次測量，之後規則沒有改變；可用[文件中的指令](ATTACK-TESTS.md#重現)重現。沒有測量商業 EDR，因此不宣稱與它們的比較結果。
+- 數字來自作者在一台電腦上對 v0.1.0 的一次測量，三個產品同時觀察。v0.3.0 的規則有修改，因此以相同的測試重測 mini-edr：兩組 Atomic 測試與 event-generator 偵測到的數量都相同；41 個正常程式中重測了 18 個，誤報也相同。Falco 與 Tracee 沒有重測。可用[文件中的指令](ATTACK-TESTS.md#重現)重現。沒有測量商業 EDR，因此不宣稱與它們的比較結果。
 
 方法、各項測試的結果（未看過的只公布總數）與其他限制，見[攻擊工具實測](ATTACK-TESTS.md)。
 
 ### 真實漏洞實測
 
-以 [cve-repro-2026](https://github.com/and910805/cve-repro-2026) 的 70 個 2026 年 CVE 重現環境測量，對漏洞版與修補版送出相同的攻擊，只計算漏洞造成的差異：
+以 [cve-repro-2026](https://github.com/and910805/cve-repro-2026) 的 70 個 2026 年 CVE 重現環境測量，對漏洞版與修補版送出相同的攻擊，只計算漏洞造成的差異（以 v0.1.0 測量，之後沒有重測）：
 
 | 漏洞造成的差異 | 撰寫規則時參考的 56 個 | 未看過的 14 個 |
 |---|---:|---:|
@@ -151,13 +158,13 @@
 
 相同負載：啟動 4,000 個程式，開啟檔案寫入 20,000 次、讀取 100,000 次；7 輪取中位數，每輪順序隨機。粗體是最好的結果。mini-edr 為預設設定；輸出所有事件時，每次程式啟動增加 37 µs 而不是 26 µs，CPU 時間 0.54 秒。在此負載下，mini-edr 與 Falco 預設規則沒有遺失事件，Falco 全部規則在 7 輪中共回報 7 次事件遺失，Tracee 的輸出無法判斷。Falco 的記憶體用量與 CPU 數有關（預設每 2 個 CPU 使用一個緩衝區），CPU 較少的機器會少一些。
 
-換算成日常情況：每秒開啟 1,000 個檔案的服務，讀取時每秒約多花 0.5 毫秒，寫入時約 1.3 毫秒。這些數字來自一台電腦（Docker Desktop，16 CPU），可用 `python3 test/bench.py 7 --compare` 在自己的環境重測。表中數字以 v0.1.0 測得；支援更多核心之後，與 v0.1.0 輪流執行 7 輪比較，差距小於各輪之間的變動（每次程式啟動 +27 與 +31 µs，CPU 都是 0.39 秒，記憶體 28.6 與 28.3 MiB）。
+換算成日常情況：每秒開啟 1,000 個檔案的服務，讀取時每秒約多花 0.5 毫秒，寫入時約 1.3 毫秒。這些數字來自一台電腦（Docker Desktop，16 CPU），可用 `python3 test/bench.py 7 --compare` 在自己的環境重測。表中數字以 v0.1.0 測得，之後的版本沒有與其他產品一起重測，只和前一版輪流執行 7 輪比較。v0.3.0 與 v0.2.0 相比，CPU 時間 0.40 與 0.38 秒，記憶體 29.6 與 28.4 MiB，每次程式啟動 +30 與 +25 µs（小於各輪之間的變動）；啟用暫停功能後，CPU 時間為 0.41 秒。因此 CPU 時間應視為與 Falco 預設規則相當，而不是較低。
 
 ### 負擔低的原因
 
 - **在核心內篩選**：eBPF 程式在核心判斷事件是否需要，不需要的（例如一般的讀取檔案）直接略過，不會切換到使用者空間。這是負擔低的主要原因。
 - **快取與限流**：重複的程式啟動不再逐條比對 Sigma 規則；單一容器製造大量事件時會限流，不影響其他容器。
-- **單一執行檔**：以 Go 撰寫，執行時不需要其他套件。規則與 eBPF 程式都內嵌在 6 MB 的執行檔中，映像檔沒有作業系統與 shell，啟動快，需要更新的東西也少。
+- **單一執行檔**：以 Go 撰寫，執行時不需要其他套件。規則與 eBPF 程式都內嵌在 11 MB 的執行檔中，映像檔沒有作業系統與 shell，啟動快，需要更新的東西也少。
 
 ## 技術架構
 
@@ -183,7 +190,7 @@
 
 - **CO-RE**：同一個 eBPF 目的檔適用核心 4.18（RHEL 8）到 6.18、x86-64 與 ARM64，不需要在主機上編譯，也不需要核心標頭檔。啟動時依核心具備的功能選擇掛載方式：優先使用負擔較低的 fentry，不支援時改用 kprobe。
 - **程序事件優先**：緩衝區保留四分之一給程序事件。大量檔案寫入蓋不掉程式啟動的紀錄。
-- **最小權限**：只需要 `BPF` 與 `PERFMON` 兩項 capability，不使用 `--privileged`，不掛載 Docker socket；檔案系統唯讀，沒有網路。共用主機的 PID 命名空間，用來列出啟動前就在執行的程序；共用 UTS 命名空間，用來取得主機名稱。
+- **最小權限**：偵測只需要 `BPF` 與 `PERFMON` 兩項 capability，啟用暫停時另需 `KILL`；不使用 `--privileged`，不掛載 Docker socket；檔案系統唯讀，沒有網路。共用主機的 PID 命名空間，用來列出啟動前就在執行的程序；共用 UTS 命名空間，用來取得主機名稱。主控台是另一個沒有任何權限的容器，兩者只透過一個 socket 溝通。
 - **不信任輸入**：命令列、路徑與程式名稱都可能由攻擊者決定，長度受限，輸出時以 JSON 跳脫。解析由記憶體安全的 Go 處理，避免緩衝區溢位出現在高權限的感測器中。
 
 ## 快速開始
@@ -219,9 +226,18 @@ docker logs -f mini-edr | jq -rf docs/alerts.jq
 
 不使用 Docker 時，可從 [Releases](https://github.com/and910805/mini-edr/releases) 下載執行檔，以 root 執行 `./mini-edr -alerts-only`（不加此選項會輸出所有事件）。它仍然只監看容器，Docker 與 Podman 的容器都能辨識。
 
+### 啟用暫停與通知
+
+```sh
+docker compose -f compose.yaml -f compose.respond.yaml up -d --build
+docker compose -f compose.yaml -f compose.respond.yaml logs console   # 顯示主控台的網址
+```
+
+預設在「高」級以上的告警出現時，暫停服務啟動的可疑程式。通知的設定、暫停的範圍與限制見[處置與通知](docs/respond.md)。建議先只看告警一段時間，把已知的誤報加入例外，再啟用。
+
 ## 支援的系統
 
-以各發行版的原廠核心在虛擬機中測試。每個核心執行 25 種攻擊，全部都要觸發預期的告警，並確認能辨識感測器啟動前就在執行的服務，以及沒有容器時的 `-host` 模式。虛擬機中沒有 Docker，容器以名稱相同的 cgroup 代替。
+以各發行版的原廠核心在虛擬機中測試。每個核心執行 30 種攻擊，全部都要觸發預期的告警，並確認能辨識感測器啟動前就在執行的服務、沒有容器時的 `-host` 模式，以及暫停、放行與終止程式。虛擬機中沒有 Docker，容器以名稱相同的 cgroup 代替。
 
 | 發行版 | 核心 | x86-64 | ARM64 |
 |---|---|:---:|:---:|
@@ -255,6 +271,7 @@ docker logs -f mini-edr | jq -rf docs/alerts.jq
 | `-exceptions 檔案` | 已知誤報清單，做法見下方 |
 | `-intel 資料夾` | IP 情資的位置，預設為 `/intel` |
 | `-host` | 也監看容器以外的程式（實驗功能） |
+| `-state`、`-hold`、`-hold-level`、`-state-group` | 暫停可疑的程式，見[處置與通知](docs/respond.md#選項) |
 
 **例外清單**：將 [exceptions.example.yaml](exceptions.example.yaml) 複製為 `exceptions.yaml` 並修改，讓所有使用者可讀（`chmod 644 exceptions.yaml`），再掛載到容器中：
 
@@ -267,13 +284,13 @@ docker logs -f mini-edr | jq -rf docs/alerts.jq
 
 **接上日誌系統**：告警輸出到標準輸出，現有的容器日誌收集工具（Fluent Bit、Vector、Grafana Alloy 等）可直接讀取。建議對三種狀況設定通知：超過兩分鐘沒有收到 `stats`、`lost` 增加、`ready` 重複出現。
 
-**停止與移除**：`docker compose down`。感測器不會修改主機或其他容器。
+**停止與移除**：`docker compose down`。感測器不會修改主機或其他容器。啟用暫停功能時，請先執行 `docker exec mini-edr /mini-edr ctl release all`，否則暫停中的程式會維持暫停。
 
 ## 已知限制
 
 | 項目 | 說明 |
 |---|---|
-| 只偵測，不阻擋 | 告警在動作發生後輸出 |
+| 事後處置，不是阻擋 | 告警在動作發生後輸出，暫停也在這之後。已完成的動作不會復原，很快結束的程式來不及暫停 |
 | 以服務為中心 | 不是由已知服務啟動的程式，只會觸發 Sigma 規則、IP 情資、脫離容器的規則，以及執行服務寫入的檔案。自行編譯的伺服器需以 `-services` 加入 |
 | 需要調整 | 執行時會產生程式檔的服務（部分內容管理系統與開發工具）會出現「中」級告警，需要加入例外 |
 | 應用層攻擊 | SQL 注入讀取資料、越權存取等沒有作業系統動作的攻擊看不到 |
@@ -282,7 +299,8 @@ docker logs -f mini-edr | jq -rf docs/alerts.jq
 | 命令列可能含有密碼 | 輸出不會遮蔽，請限制日誌的存取權限 |
 | 啟動前的程序 | 只知道程式名稱與命令列，不知道完整路徑 |
 | 事件遺失 | 極大量事件可能造成遺失。實測 70 個漏洞環境時，GitLab 啟動期間遺失 27,145 筆檔案事件（全部約 88 萬筆），其他環境沒有遺失。`lost_by_kind` 出現 `process` 時，程序樹可能不完整，應查明原因並重新啟動 |
-| 特殊的檔案操作 | 將整個目錄改名後的內容、容器自行建立的 bind mount、超過 48 層的路徑無法正確判斷；PHP 上傳檔存到 volume 時由 EDR-005 而非 EDR-010 告警 |
+| 特殊的檔案操作 | 容器自行建立的 bind mount、超過 48 層的路徑無法正確判斷；PHP 上傳檔存到 volume 時由 EDR-005 而非 EDR-010 告警 |
+| 掩蓋程式名稱 | 符號連結、hard link、改名、動態連結器與已開啟的檔案都認得，但仍有漏網的情況：以 `chroot` 變更根目錄後執行自備的工具，只有低級告警或沒有告警；先建立一萬個以上的 hard link，可使較早的名稱被忘記，此時只有建立連結時的告警；以自備的 Python 環境或改寫過的 Python 快取檔（`__pycache__`）執行程式碼，為低至中級告警；以動態連結器加上 `/bin/..` 之類的路徑啟動程式，只有低級告警 |
 | 惡意套件 | 套件安裝期間，寫入與執行程式檔的告警大多停用，因為安裝程式本來就會這樣做。保留的規則見[名詞](docs/rules.md#名詞) |
 | Kubernetes | 能辨識 containerd 與 CRI-O 的容器 ID，但尚未在 Kubernetes 上測試，也沒有提供 DaemonSet 設定；告警不含 Pod 與 namespace 名稱 |
 | 專案狀態 | 早期版本（0.x），由個人維護，不承諾支援時間。正式環境使用前，請先在測試環境評估誤報與負擔 |
@@ -293,6 +311,7 @@ docker logs -f mini-edr | jq -rf docs/alerts.jq
 ```sh
 docker compose build                       # 含 gofmt、go vet 與單元測試
 python3 test/e2e.py ../cve-repro-2026      # 端對端測試，約一分鐘
+python3 test/respond.py                    # 暫停、通知與放行，約兩分鐘；有其他容器在執行時不會開始
 python3 test/kernels.py                    # 13 個發行版核心，約三分鐘；第一次下載約 670 MB
 ```
 
@@ -301,6 +320,7 @@ python3 test/kernels.py                    # 13 個發行版核心，約三分�
 | 文件 | 內容 |
 |---|---|
 | [偵測規則](docs/rules.md) | 29 條行為規則的條件、等級與查證方向 |
+| [處置與通知](docs/respond.md) | 暫停、放行、通知與主控台的使用方式、限制與安全性 |
 | [輸出格式](docs/events.md) | 每個 JSON 欄位的意義 |
 | [攻擊工具實測](ATTACK-TESTS.md) | 與 Falco、Tracee 的比較：方法、結果與限制 |
 | [涵蓋率報告](COVERAGE.md) | 70 個 CVE 的結果與缺口 |

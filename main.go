@@ -36,23 +36,40 @@ var version = "dev" // set by the build
 type options struct {
 	alertsOnly, host            bool
 	intel, exceptions, services string
+	state, hold, level          string
+	group                       int
 }
 
 func main() {
 	log.SetFlags(0)
 	log.SetPrefix("mini-edr: ")
+	if len(os.Args) > 1 {
+		if other := map[string]func([]string) error{"ctl": ctl, "console": console}[os.Args[1]]; other != nil {
+			if err := other(os.Args[2:]); err != nil {
+				log.Fatal(err)
+			}
+			return
+		}
+	}
 	var o options
 	flag.BoolVar(&o.alertsOnly, "alerts-only", false, "print alerts but not every event")
 	flag.BoolVar(&o.host, "host", false, "also watch programs outside containers (experimental)")
 	flag.StringVar(&o.intel, "intel", "/intel", "`folder` with IP lists from intel/update.py, or empty for none")
 	flag.StringVar(&o.exceptions, "exceptions", "", "YAML `file` with known false alarms")
 	flag.StringVar(&o.services, "services", "", "more program `names` to treat as services, separated by commas")
+	flag.StringVar(&o.state, "state", "", "`folder` for decisions about alerts, and for the socket of \"mini-edr ctl\" and the console")
+	flag.StringVar(&o.hold, "hold", "", "pause without asking what a serious alert is about: the `program` below the service, or its container. Needs -state and CAP_KILL")
+	flag.StringVar(&o.level, "hold-level", "high", "pause for alerts from this `severity` on: medium or high")
+	flag.IntVar(&o.group, "state-group", -1, "`number` of a group that may use the socket")
 	show := flag.Bool("version", false, "print the version and exit")
 	flag.Parse()
 	if flag.NArg() > 0 {
 		fmt.Fprintf(os.Stderr, "unexpected argument %q\n", flag.Arg(0))
 		flag.Usage()
 		os.Exit(2)
+	}
+	if !slices.Contains([]string{"", "program", "container"}, o.hold) || !slices.Contains([]string{"medium", "high"}, o.level) || o.hold != "" && o.state == "" {
+		log.Fatal("-hold wants program or container and -state, -hold-level wants medium or high")
 	}
 	if *show {
 		fmt.Println("mini-edr", version, "with Sigma rules", strings.TrimSpace(sigmaCommit))
@@ -99,7 +116,7 @@ func run(o options, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
-	coll, hooks, disabled, err := load()
+	coll, hooks, disabled, err := load(o.state != "" && nested())
 	if err != nil {
 		return err
 	}
@@ -140,6 +157,12 @@ func run(o options, stdout io.Writer) error {
 		return err
 	}
 	started := time.Now()
+	var raw ringbuf.Record
+	var stats Stats
+	d, control, err := openDesk(o, engine, out, coll.Programs["list_pids"])
+	if err != nil {
+		return err
+	}
 	ready := &Ready{Schema: schema, Version: version, Kernel: kernelRelease(), Rules: engine.sigma.Len(), Skipped: engine.sigma.skipped,
 		Commit: strings.TrimSpace(sigmaCommit), Intel: engine.intel.Len(), Exceptions: len(engine.exceptions), Services: slices.Sorted(maps.Keys(engine.tree.services)), Disabled: disabled}
 	if err := out.write(record{Type: "ready", Ready: ready}, started); err != nil {
@@ -149,8 +172,20 @@ func run(o options, stdout io.Writer) error {
 		return err
 	}
 
-	var raw ringbuf.Record
-	var stats Stats
+	d.status = func() Status {
+		s := Status{Version: version, Host: hostName(), Uptime: int(time.Since(started).Seconds()), Mode: o.hold, Level: o.level, Events: stats.Events, Lost: stats.Lost, Alerts: stats.Alerts,
+			Disabled: disabled, Holds: []*Hold{}, Allowed: append([]Allowed{}, d.Allowed...)}
+		for _, h := range slices.SortedFunc(maps.Values(d.holds), func(a, b *Hold) int { return a.ID - b.ID }) {
+			c := *h // another goroutine reads it
+			c.Alerts, c.Kinds, c.Processes = slices.Clone(h.Alerts), slices.Clone(h.Kinds), nil
+			for _, x := range h.Processes {
+				y := *x
+				c.Processes = append(c.Processes, &y)
+			}
+			s.Holds = append(s.Holds, &c)
+		}
+		return s
+	}
 	report := func() error {
 		stats.Suppressed, stats.Repeated, stats.Limited = engine.suppressed, engine.repeated, engine.limited
 		stats.Processes, stats.Uptime = len(engine.tree.procs), int(time.Since(started).Seconds())
@@ -183,8 +218,11 @@ func run(o options, stdout io.Writer) error {
 		select {
 		case <-stop:
 			stopping = now
+		case r := <-control.requests:
+			r.reply <- d.handle(r)
 		default:
 		}
+		d.tick()
 		// File events do not wake the reader, so look for them five times a second.
 		rd.SetDeadline(now.Add(200 * time.Millisecond))
 		if !stopping.IsZero() { // take what is there, but not for ever
@@ -209,20 +247,69 @@ func run(o options, stdout io.Writer) error {
 		p, alerts := engine.Handle(e)
 		if p != nil && (o.host || p.Container != "") {
 			stats.Alerts += uint64(len(alerts))
-			if err := out.event(p, e, alerts, o.alertsOnly); err != nil {
+			ids, seen := make([]uint64, len(alerts)), make([]seenAlert, len(alerts))
+			for i, a := range alerts {
+				seen[i] = d.add(p, e, a)
+				ids[i] = seen[i].id
+			}
+			if err := out.event(p, e, alerts, ids, o.alertsOnly); err != nil {
 				return fmt.Errorf("write output: %w", err)
 			}
+			for _, s := range seen {
+				d.consider(s)
+			}
 		}
+		d.follow(e)
 		if raw.Remaining == 0 || len(alerts) > 0 {
 			if err := out.w.Flush(); err != nil {
 				return fmt.Errorf("write output: %w", err)
 			}
 		}
 	}
+	if n := len(d.holds); n > 0 {
+		log.Printf("warning: %d paused programs or containers stay paused. Start the sensor again with the same -state folder to decide about them", n)
+	}
 	if err := stats.readLost(coll); err != nil {
 		return err
 	}
 	return report()
+}
+
+// openDesk prepares for decisions of the user. Without a state folder the sensor only watches.
+func openDesk(o options, engine *Engine, out *Output, pids *ebpf.Program) (*desk, *Control, error) {
+	d := &desk{Responder: NewResponder(engine.tree, o.hold, o.level, o.state), Memory: &Memory{folder: o.state, engine: engine}}
+	d.system = linux{pids}
+	d.report = func(r Response) { // an error comes back with the next line
+		out.write(record{Type: "response", AlertID: r.Alert, Response: &r}, time.Now())
+		out.w.Flush()
+	}
+	if o.state == "" {
+		return d, &Control{}, nil
+	}
+	if o.hold != "" && !canKill() {
+		return nil, nil, errors.New("-hold needs the capability CAP_KILL, to pause programs of other users")
+	}
+	if o.hold != "" && os.Getpid() == 1 {
+		return nil, nil, errors.New("-hold needs the PID namespace of the host (docker run --pid host), to reach other programs")
+	}
+	if err := d.Memory.load(); err != nil {
+		return nil, nil, fmt.Errorf("%s: %w", o.state, err)
+	}
+	if err := d.Responder.load(); err != nil {
+		return nil, nil, fmt.Errorf("%s: %w", o.state, err)
+	}
+	control, err := listen(o.state, o.group)
+	if err != nil {
+		return nil, nil, err
+	}
+	out.tee = control.hub.send
+	return d, control, nil
+}
+
+func canKill() bool {
+	header := unix.CapUserHeader{Version: unix.LINUX_CAPABILITY_VERSION_3}
+	var data [2]unix.CapUserData
+	return unix.Capget(&header, &data[0]) == nil && data[0].Effective&(1<<unix.CAP_KILL) != 0
 }
 
 // hook is a kernel function or tracepoint, and the eBPF program for it.
@@ -283,7 +370,7 @@ func hasHelper(kernel *btf.Spec, name string) bool {
 
 // load puts the eBPF programs into the kernel. It returns the hooks to attach them to,
 // and the events that this kernel cannot report.
-func load() (coll *ebpf.Collection, hooks []hook, disabled []string, err error) {
+func load(signals bool) (coll *ebpf.Collection, hooks []hook, disabled []string, err error) {
 	kernel, err := btf.LoadKernelSpec()
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("no type information (BTF) for this kernel, see /sys/kernel/btf/vmlinux: %w", err)
@@ -312,7 +399,7 @@ func load() (coll *ebpf.Collection, hooks []hook, disabled []string, err error) 
 	if !hasHelper(kernel, "copy_from_user_task") {
 		list = "list_tasks_old"
 	}
-	wanted, kprobes := map[string]bool{list: true}, !hasFentry()
+	wanted, kprobes := map[string]bool{list: true, "list_pids": signals}, !hasFentry()
 	for i := range hooks {
 		hooks[i].kprobe = kprobes && hooks[i].function != ""
 		wanted[hooks[i].program()] = true
@@ -411,29 +498,41 @@ func (o *Output) setBootTime() error {
 	return nil
 }
 
+// nested tells whether the sensor runs in another PID namespace than the first one, as in Docker Desktop
+// even with "pid: host". Processes then have other numbers there than in the kernel.
+func nested() bool {
+	ns, _ := os.Readlink("/proc/self/ns/pid")
+	return ns != "pid:[4026531836]" // the number of the first one is fixed
+}
+
+// readAll runs an eBPF program for each process, and returns what they write.
+func readAll(iterator *ebpf.Program) ([]byte, error) {
+	it, err := link.AttachIter(link.IterOptions{Program: iterator})
+	if err != nil {
+		return nil, err
+	}
+	defer it.Close()
+	r, err := it.Open()
+	if err != nil {
+		return nil, err
+	}
+	defer r.Close()
+	return io.ReadAll(r)
+}
+
 // seed reads the list of running processes from the eBPF iterator.
 func seed(t *Tree, coll *ebpf.Collection) error {
 	prog, fromProc := coll.Programs["list_tasks"], false
 	if prog == nil {
 		prog, fromProc = coll.Programs["list_tasks_old"], true
-		if ns, _ := os.Readlink("/proc/self/ns/pid"); ns != "pid:[4026531836]" { // the number of the first one is fixed
+		if nested() {
 			log.Print("warning: the arguments of the programs that already run are not known. On this kernel, that needs the PID namespace of the host")
 			fromProc = false
 		} else if _, err := os.ReadFile("/proc/1/cmdline"); err != nil {
 			log.Printf("warning: the arguments of some programs that already run are not known, because /proc hides them (option hidepid): %v", err)
 		}
 	}
-	it, err := link.AttachIter(link.IterOptions{Program: prog})
-	if err != nil {
-		return err
-	}
-	defer it.Close()
-	r, err := it.Open()
-	if err != nil {
-		return err
-	}
-	defer r.Close()
-	data, err := io.ReadAll(r)
+	data, err := readAll(prog)
 	if err != nil {
 		return err
 	}

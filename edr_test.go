@@ -131,6 +131,12 @@ func TestSeed(t *testing.T) {
 	if a := checkExec(p); len(a) != 1 || a[0].Rule != "EDR-001" {
 		t.Errorf("alerts = %v", a)
 	}
+	for args, want := range map[string]string{"/usr/bin/python3 a.py": "python3", "python": "python", "python3.13": "python3.13", "pyth": "python3.13", "x": "python3.13"} {
+		tree.Seed([]Event{{Type: evRunning, PID: 20, File: "python3.13", Args: strings.Fields(args)}})
+		if got := tree.procs[20].Image; got != want {
+			t.Errorf("%s is named %s, want %s", args, got, want)
+		}
+	}
 }
 
 func TestSigma(t *testing.T) {
@@ -208,11 +214,11 @@ func TestEngine(t *testing.T) {
 		{"temporary file, reported once", []Event{write(10, 5, "/tmp/a"), write(10, 6, "/tmp/b")}, []string{"EDR-007"}},
 		{"web shell", []Event{write(10, 5, "/app/public/x.php")}, []string{"EDR-005"}},
 		{"login key", []Event{write(10, 5, "/root/.ssh/authorized_keys")}, []string{"EDR-004"}},
-		{"package manager", []Event{fork(11, 10), exec(11, 10, "/usr/bin/node", "node", "/usr/bin/npm", "i"), write(11, 5, "/app/node_modules/x/y.js")}, nil},
-		{"installed program is run", append([]Event{fork(11, 10), exec(11, 10, "/usr/bin/python3", "python3", "-m", "venv", "v"),
-			fork(13, 11), exec(13, 11, "/v/bin/python3", "/v/bin/python3", "-c", "x"), write(13, 5, "/v/bin/pip")}, run(12, 5, "/v/bin/pip")...), nil},
+		{"package manager", []Event{fork(11, 10), exec(11, 10, "/usr/bin/node", "node", "/usr/bin/npm", "i"), write(11, 5, "/app/node_modules/x/y.js")}, []string{"EDR-022"}},
+		{"installed program is run", append([]Event{fork(11, 10), at(exec(11, 10, "/usr/bin/python3", "python3", "-m", "venv", "v"), "/"),
+			fork(13, 11), exec(13, 11, "/v/bin/python3", "/v/bin/python3", "-c", "x"), write(13, 5, "/v/bin/pip")}, run(12, 5, "/v/bin/pip")...), []string{"EDR-022"}},
 		{"package writes a login key", []Event{fork(11, 10), exec(11, 10, "/usr/bin/node", "node", "/usr/bin/npm", "i"),
-			fork(13, 11), exec(13, 11, "/usr/bin/node", "node", "postinstall.js"), write(13, 5, "/root/.ssh/authorized_keys")}, []string{"EDR-004"}},
+			fork(13, 11), exec(13, 11, "/usr/bin/node", "node", "postinstall.js"), write(13, 5, "/root/.ssh/authorized_keys")}, []string{"EDR-022", "EDR-004"}},
 		{"service replaces a system program", []Event{write(10, 5, "/usr/bin/ls")}, []string{"EDR-004"}},
 		{"written, renamed and run", append([]Event{write(10, 5, "/srv/a")}, run(12, 5, "/srv/b")...), []string{"EDR-006"}},
 		{"written script is run", append([]Event{write(10, 5, "/srv/a")}, run(12, 99, "/srv/a")...), []string{"EDR-006"}},
@@ -228,7 +234,7 @@ func TestEngine(t *testing.T) {
 		{"PHP upload of a web server setting", []Event{rename(10, 5, "/tmp/phpAb12Cd", "/srv/uploads/.htaccess")}, []string{"EDR-010"}},
 		{"PHP upload of a picture", []Event{rename(10, 5, "/tmp/phpAb12Cd", "/srv/uploads/a.gif")}, nil},
 		{"system file replaced by a rename", []Event{rename(10, 5, "/srv/x", "/etc/passwd")}, []string{"EDR-004"}},
-		{"package manager renames", []Event{fork(11, 10), exec(11, 10, "/usr/bin/node", "node", "/usr/bin/npm", "i"), rename(11, 5, "/app/a", "/app/a.js")}, nil},
+		{"package manager renames", []Event{fork(11, 10), exec(11, 10, "/usr/bin/node", "node", "/usr/bin/npm", "i"), rename(11, 5, "/app/a", "/app/a.js")}, []string{"EDR-022"}},
 		{"written script renamed by another program and run", append([]Event{write(10, 5, "/srv/a"), exec(20, 1, "/bin/mv", "mv"), rename(20, 5, "/srv/a", "/srv/b")},
 			run(12, 99, "/srv/b")...), []string{"EDR-006"}},
 		{"written script run by its first name after a hard link", append([]Event{write(10, 5, "/srv/a"), rename(10, 5, "/srv/a", "/srv/b")},
@@ -424,7 +430,9 @@ func TestDecode(t *testing.T) {
 			copy(b[32+96:], "./a")
 			copy(b[32+352:], "/proc/self/root/bin/sh")
 			names(b[32+608+pathSize+2048:], &exe, "dash\x00bin\x00usr\x00")
-		}), with(func(e *Event) { e.Type, e.File, e.Interp, e.Cwd = evExec, "./a", "/usr/bin/dash", "/srv" })},
+		}), with(func(e *Event) {
+			e.Type, e.File, e.Interp, e.Exe, e.Cwd = evExec, "./a", "/usr/bin/dash", "/usr/bin/dash", "/srv"
+		})},
 		{"file opened after chroot", sample(evOpen, renameSize, func(b []byte) {
 			le.PutUint32(b[20:], 4|8)
 			path := b[12:]
@@ -512,11 +520,11 @@ func TestOutput(t *testing.T) {
 	e := Event{Type: evExec, PID: 11, PPID: 10, UID: 0, Start: 200, Time: 1_500_000_000, File: "x.sh", Interp: "/bin/sh", Args: []string{"/bin/sh", "x.sh", "\x1b[2J<"}, Cwd: "/srv",
 		Cgroup: first.Cgroup}
 	p := tree.Apply(e)
-	if err := o.event(p, e, []Alert{{Rule: "EDR-001", Severity: "low", Reason: "node started a shell", Attack: []string{"T1059.004"}}}, true); err != nil {
+	if err := o.event(p, e, []Alert{{Rule: "EDR-001", Severity: "low", Reason: "node started a shell", Attack: []string{"T1059.004"}}}, []uint64{7}, true); err != nil {
 		t.Fatal(err)
 	}
 	o.w.Flush()
-	want := `{"type":"alert","time":"2026-01-02T03:04:06.500000Z","host":"web1","rule":"EDR-001","severity":"low","reason":"node started a shell","attack":["T1059.004"],` +
+	want := `{"type":"alert","time":"2026-01-02T03:04:06.500000Z","host":"web1","rule":"EDR-001","severity":"low","reason":"node started a shell","attack":["T1059.004"],"alert_id":7,` +
 		`"container":"aaaaaaaaaaaa","container_id":"` + first.Cgroup + `","pid":11,"process_id":"11-200","ppid":10,"parent_process_id":"10-100","uid":0,"chain":"node > sh",` +
 		`"exe":"/bin/sh","script":"/srv/x.sh","args":["/bin/sh","x.sh","\u001b[2J<"],"cwd":"/srv","parent_args":["node","s.js"]}` + "\n"
 	if b.String() != want {
@@ -592,7 +600,7 @@ func TestHookPrograms(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]bool{"list_tasks": true, "list_tasks_old": true}
+	want := map[string]bool{"list_tasks": true, "list_tasks_old": true, "list_pids": true}
 	for _, h := range slices.Concat(needed, optional) {
 		want[h.program()] = true
 		if h.function == "" {

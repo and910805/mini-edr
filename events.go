@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/netip"
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -51,6 +52,7 @@ type Event struct {
 
 	// exec and running
 	Cgroup, File, Interp, Cwd string
+	Exe                       string // exec: the path of the program file, without links. Empty if it is too long
 	Args                      []string
 	Truncated                 bool // the command line was longer than the sensor keeps
 	Unlinked                  bool // the program file has no name on any disk
@@ -60,11 +62,13 @@ type Event struct {
 	// file, read, rename, delete and chmod
 	Path    string
 	From    string // rename: the old path. symlink: what it points to, empty if that is too long
+	To      string // symlink: the same as it was given, so it can be relative
 	Created bool
 	Read    bool   // file: opened for reading as well
+	Pipe    bool   // file: a named pipe
 	Emptied bool   // file: opened with O_TRUNC, or truncated
 	ByCall  bool   // file: truncated, which also happens while it is opened
-	Mode    uint32 // chmod: the new mode
+	Mode    uint32 // chmod: the new mode. rename: modeLink, modeFolder or modeFile
 
 	Target uint32 // trace: the PID of the other process
 	Family uint32 // socket
@@ -109,9 +113,15 @@ func joinNames(b []byte, n uint32) string {
 var eventSize = map[uint32]int{evFork: hdrSize, evExit: hdrSize, evExec: execSize, evRunning: execSize, evFile: fileSize,
 	evConnect: connectSize, evRename: renameSize, evRead: fileSize, evDelete: renameSize, evChmod: renameSize, evTrace: valueSize, evSocket: valueSize, evTruncate: renameSize, evSymlink: renameSize, evOpen: renameSize}
 
+// What was renamed, from the mode of the file.
+const modeFolder, modeFile, modeLink = 0o040000, 0o100000, 0o120000
+
+// Names that do not tell where a program is: only a number as with fexecve(), or through a folder that can be a link.
+var reUnclear = regexp.MustCompile(`^/(proc|dev/fd)/|(^|/)\.\./`)
+
 // opened reads the flags of a file that was opened.
 func (e *Event) opened(flags uint32) {
-	e.Created, e.Read = flags&1 != 0, flags&2 != 0
+	e.Created, e.Read, e.Pipe = flags&1 != 0, flags&2 != 0, flags&16 != 0
 	e.Emptied = flags&4 != 0 && !e.Created // a new file has nothing to lose
 	e.Type = evRead
 	if flags&8 != 0 {
@@ -145,13 +155,14 @@ func decode(b []byte) (Event, error) {
 		b = b[32:]
 		e.Cgroup, e.File, e.Interp = cstr(b[:96]), cstr(b[96:352]), cstr(b[352:608])
 		e.Args = splitArgs(b[608+pathSize:][:n])
-		if exeLen != 0 { // the name that was used says nothing, so the kernel side sent the path of the file
-			if exe := joinNames(b[608+pathSize+2048:], exeLen); exe != "" {
-				if e.File == e.Interp { // no script
-					e.File = exe
-				}
-				e.Interp = exe
+		if exeLen != 0 {
+			e.Exe = joinNames(b[608+pathSize+2048:], exeLen)
+		}
+		if e.Exe != "" && (len(e.Interp) == 255 || reUnclear.MatchString(e.Interp)) {
+			if e.File == e.Interp { // no script
+				e.File = e.Exe
 			}
+			e.Interp = e.Exe
 		}
 		if len(e.File) == 255 { // cut; the arguments of a script hold its whole name
 			if i := slices.IndexFunc(e.Args, func(a string) bool { return strings.HasPrefix(a, e.File) }); i > 0 {
@@ -171,6 +182,7 @@ func decode(b []byte) (Event, error) {
 		e.ID = FileID{le.Uint32(b[8:]), le.Uint64(b)}
 		e.From = joinNames(b[24:24+pathSize], le.Uint32(b[12:]))
 		e.Path = joinNames(b[24+pathSize:], le.Uint32(b[16:]))
+		e.Mode = le.Uint32(b[20:])
 	case evDelete, evChmod:
 		e.ID = FileID{le.Uint32(b[8:]), le.Uint64(b)}
 		e.Path = joinNames(b[24:24+pathSize], le.Uint32(b[12:]))
@@ -182,7 +194,8 @@ func decode(b []byte) (Event, error) {
 	case evSymlink: // From is what the link points to
 		e.Path = joinNames(b[24+pathSize:], le.Uint32(b[16:]))
 		if n := le.Uint32(b[12:]); n > 0 && n <= pathSize {
-			e.From = absolute(path.Dir(e.Path), cstr(b[24:24+n]))
+			e.To = cstr(b[24 : 24+n])
+			e.From = absolute(path.Dir(e.Path), e.To)
 		}
 	case evTrace:
 		e.Target = le.Uint32(b)

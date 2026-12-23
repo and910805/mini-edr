@@ -23,6 +23,7 @@ type Exception struct {
 	Dest    yaml.Node `yaml:"dest"`
 
 	chain, command, path, dest *regexp.Regexp
+	lineage                    string // for exceptions of the user, see Allowed
 }
 
 // LoadExceptions reads a list of exceptions. An empty name means none.
@@ -78,7 +79,7 @@ func (x *Exception) matches(a Alert, p *Proc, e Event) bool {
 	if a.Rule == "EDR-012" && e.Type == evRename { // about the file that got another name
 		file = e.From
 	}
-	return (x.chain == nil || x.chain.MatchString(p.Chain())) &&
+	return (x.chain == nil || x.chain.MatchString(p.Chain())) && (x.lineage == "" || x.lineage == p.lineage()) &&
 		(x.path == nil || x.path.MatchString(file)) &&
 		(x.dest == nil || x.dest.MatchString(e.Dest.String()))
 }

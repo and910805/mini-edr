@@ -34,8 +34,12 @@ struct socket { short type; };
 struct mm_struct { unsigned long arg_start, arg_end; struct file *exe_file; };
 typedef struct { unsigned int val; } kuid_t;
 struct cred { kuid_t uid; };
+struct pid_namespace;
+struct upid { int nr; struct pid_namespace *ns; };
+struct pid { unsigned int level; struct upid numbers[1]; };
 struct task_struct {
 	int pid, tgid, exit_code;
+	struct pid *thread_pid;
 	__u64 start_boottime;
 	struct task_struct *real_parent;
 	struct mm_struct *mm;
@@ -62,7 +66,7 @@ enum cgroup_subsys_id { pids_cgrp_id };
 enum { EV_FORK = 1, EV_EXEC = 2, EV_EXIT = 3, EV_RUNNING = 4, EV_FILE = 5, EV_CONNECT = 6, EV_RENAME = 7, EV_READ = 8,
        EV_DELETE = 9, EV_CHMOD = 10, EV_TRACE = 11, EV_SOCKET = 12, EV_TRUNCATE = 13, EV_SYMLINK = 14, EV_OPEN = 15 };
 enum { LOST_PROCESS, LOST_FILE, LOST_CONNECT, LOST_KINDS };
-enum { FILE_CREATED = 1, FILE_READ = 2, FILE_EMPTIED = 4, FILE_WRITE = 8 };
+enum { FILE_CREATED = 1, FILE_READ = 2, FILE_EMPTIED = 4, FILE_WRITE = 8, FILE_PIPE = 16 };
 enum { NAME_READ = 1, NAME_DELETE = 2 }; // what is reported for a watched name
 
 // Kernel constants that are not in BTF.
@@ -72,6 +76,9 @@ enum { NAME_READ = 1, NAME_DELETE = 2 }; // what is reported for a watched name
 #define MNT_NS_INTERNAL ((void *)-22L)
 #define S_IFMT 0170000
 #define S_IFREG 0100000
+#define S_IFLNK 0120000
+#define S_IFIFO 0010000
+#define S_IFDIR 0040000
 #define S_ISUID 04000
 #define S_ISGID 02000
 #define S_IXGRP 00010
@@ -101,13 +108,13 @@ struct exec_event {
 	__u64 ino; // the program file (for a script: its interpreter)
 	__u32 dev;
 	__u32 unlinked; // the program file has no name on any disk
-	__u32 cwd_len, exe_len; // exe_len is 0 if interp names the program
+	__u32 cwd_len, exe_len;
 	char cgroup[96];
 	char file[256];
 	char interp[256];
 	char cwd[PATH_MAX_LEN + NAME_MAX_LEN]; // names
 	char args[ARGS_MAX];
-	char exe[PATH_MAX_LEN + NAME_MAX_LEN]; // names: the program file, if interp does not say which one it is
+	char exe[PATH_MAX_LEN + NAME_MAX_LEN]; // names: the program file. interp can be a link to it
 };
 struct file_event {
 	struct hdr h;
@@ -403,14 +410,6 @@ int BPF_PROG(on_exit, struct task_struct *p)
 	return 0;
 }
 
-static __always_inline bool begins(const char *s, const char *with, int n)
-{
-	for (int i = 0; i < n; i++)
-		if (s[i] != with[i])
-			return false;
-	return true;
-}
-
 SEC("tp_btf/sched_process_exec")
 int BPF_PROG(on_exec, struct task_struct *p, int old_pid, struct linux_binprm *bprm)
 {
@@ -418,7 +417,6 @@ int BPF_PROG(on_exec, struct task_struct *p, int old_pid, struct linux_binprm *b
 	struct exec_event *e;
 	struct dentry *file;
 	__u64 len;
-	long n;
 
 	// Fork and exit are never limited: they are small, and the process tree needs them.
 	if (bpf_ringbuf_query(&events, BPF_RB_AVAIL_DATA) >= BUFFER / 8 && over_share(&exec_shares)) {
@@ -440,15 +438,11 @@ int BPF_PROG(on_exec, struct task_struct *p, int old_pid, struct linux_binprm *b
 	e->file[0] = e->interp[0] = 0;
 	container_cgroup(e->cgroup, p);
 	bpf_probe_read_kernel_str(e->file, sizeof(e->file), BPF_CORE_READ(bprm, filename));
-	n = bpf_probe_read_kernel_str(e->interp, sizeof(e->interp), BPF_CORE_READ(bprm, interp));
+	bpf_probe_read_kernel_str(e->interp, sizeof(e->interp), BPF_CORE_READ(bprm, interp));
 	file = BPF_CORE_READ(p, fs, pwd.dentry);
 	collect(e->cwd, &e->cwd_len, BPF_CORE_READ(p, fs, pwd.mnt), BPF_CORE_READ(file, d_parent), file);
-	// Too long, or only a number as with fexecve(): report the path of the file itself.
-	e->exe_len = 0;
-	if (n == sizeof(e->interp) || begins(e->interp, "/dev/fd/", 8) || begins(e->interp, "/proc/", 6)) {
-		file = BPF_CORE_READ(bprm, file, f_path.dentry);
-		collect(e->exe, &e->exe_len, BPF_CORE_READ(bprm, file, f_path.mnt), BPF_CORE_READ(file, d_parent), file);
-	}
+	file = BPF_CORE_READ(bprm, file, f_path.dentry);
+	collect(e->exe, &e->exe_len, BPF_CORE_READ(bprm, file, f_path.mnt), BPF_CORE_READ(file, d_parent), file);
 
 	start = BPF_CORE_READ(p, mm, arg_start);
 	end = BPF_CORE_READ(p, mm, arg_end);
@@ -476,9 +470,12 @@ static __always_inline int send_names(__u32 type, struct vfsmount *mnt, struct d
 				      struct dentry *new_dir, struct dentry *new, __u32 mode)
 {
 	struct inode *inode = BPF_CORE_READ(old, d_inode);
+	__u32 kind = BPF_CORE_READ(inode, i_mode) & S_IFMT;
 	struct rename_event *e;
 
-	if ((BPF_CORE_READ(inode, i_mode) & S_IFMT) != S_IFREG || crowded(LOST_FILE))
+	if (type == EV_RENAME) // links and folders too: files can be reached through them
+		mode = kind;
+	if ((kind != S_IFREG && (type != EV_RENAME || (kind != S_IFLNK && kind != S_IFDIR)) && (type != EV_OPEN || kind != S_IFIFO)) || crowded(LOST_FILE))
 		return 0;
 	e = bpf_ringbuf_reserve(&events, sizeof(*e), 0);
 	if (!e) {
@@ -529,7 +526,7 @@ static __always_inline int file_open(struct file *file, bool fentry)
 
 	if (!(mode & FMODE_WRITE) && !is_watched(name, NAME_READ))
 		return 0;
-	if ((imode & S_IFMT) != S_IFREG)
+	if ((imode & S_IFMT) != S_IFREG && (imode & S_IFMT) != S_IFIFO) // an interpreter can read its script from a named pipe
 		return 0;
 	// overlayfs opens the file a second time: through a mount of its own,
 	// or up to Linux 6.6 with the path of the first one, but the file below.
@@ -539,12 +536,12 @@ static __always_inline int file_open(struct file *file, bool fentry)
 	// Linux 4.18 of RHEL 8 does not mark new files. An empty one that could have been created counts as new,
 	// but not in /proc, /sys and cgroups, where every file seems to be empty.
 	if (!bpf_core_field_exists(((struct task_struct *)0)->start_boottime))
-		created = BPF_CORE_READ(file, f_flags) & O_CREAT && BPF_CORE_READ(file, f_inode, i_size) == 0 &&
+		created = (imode & S_IFMT) == S_IFREG && BPF_CORE_READ(file, f_flags) & O_CREAT && BPF_CORE_READ(file, f_inode, i_size) == 0 &&
 			  !is_kernel_fs(BPF_CORE_READ(file, f_inode, i_sb, s_magic));
 	if (created && is_setuid(imode)) // open() can do this without chmod()
 		send_names(EV_CHMOD, vfs, BPF_CORE_READ(name, d_parent), name, NULL, NULL, imode & 07777);
 	flags = (created ? FILE_CREATED : 0) | (mode & FMODE_READ ? FILE_READ : 0) | (mode & FMODE_WRITE ? FILE_WRITE : 0) |
-		(BPF_CORE_READ(file, f_flags) & O_TRUNC ? FILE_EMPTIED : 0);
+		(BPF_CORE_READ(file, f_flags) & O_TRUNC ? FILE_EMPTIED : 0) | ((imode & S_IFMT) == S_IFIFO ? FILE_PIPE : 0);
 	if (in_chroot() || !fentry || !bpf_core_enum_value_exists(enum bpf_func_id, BPF_FUNC_d_path)) // since Linux 5.10, and not for kprobes
 		return send_names(EV_OPEN, vfs, BPF_CORE_READ(name, d_parent), name, NULL, NULL, flags);
 	if (crowded(LOST_FILE))
@@ -822,5 +819,27 @@ SEC("iter.s/task")
 int list_tasks(struct bpf_iter__task *ctx) { return list_task(ctx, true); }
 SEC("iter/task") // before Linux 5.18, where a program cannot read the memory of another process. main.go adds the arguments
 int list_tasks_old(struct bpf_iter__task *ctx) { return list_task(ctx, false); }
+
+// Lists the numbers of all processes as the sensor has to use them for signals. They differ from the kernel's
+// in a nested PID namespace. The reader of the list is the sensor, and it sees only processes at its level or below.
+SEC("iter/task")
+int list_pids(struct bpf_iter__task *ctx)
+{
+	struct task_struct *p = ctx->task, *reader = (void *)bpf_get_current_task();
+	struct { __u32 pid, own; __u64 start; } e;
+	__u32 level = BPF_CORE_READ(reader, thread_pid, level);
+	struct pid *numbers;
+
+	if (!p || BPF_CORE_READ(p, pid) != BPF_CORE_READ(p, tgid))
+		return 0;
+	e.pid = BPF_CORE_READ(p, tgid);
+	e.own = 0;
+	e.start = start_time(p);
+	numbers = BPF_CORE_READ(p, thread_pid);
+	bpf_probe_read_kernel(&e.own, sizeof(e.own), (void *)numbers + bpf_core_field_offset(struct pid, numbers) +
+		level * bpf_core_type_size(struct upid) + bpf_core_field_offset(struct upid, nr));
+	bpf_seq_write(ctx->meta->seq, &e, sizeof(e));
+	return 0;
+}
 
 char LICENSE[] SEC("license") = "Dual MIT/GPL";

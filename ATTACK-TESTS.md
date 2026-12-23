@@ -2,7 +2,7 @@
 
 **中文**｜[English](ATTACK-TESTS.en.md)
 
-以兩套公開的攻擊測試工具執行攻擊動作，由 mini-edr、[Falco](https://github.com/falcosecurity/falco) 與 [Tracee](https://github.com/aquasecurity/tracee) **同時觀察同一批容器**。2026-12-23 測量，本文由 `test/attack_report.py` 從原始結果產生。
+以兩套公開的攻擊測試工具執行攻擊動作，由 mini-edr、[Falco](https://github.com/falcosecurity/falco) 與 [Tracee](https://github.com/aquasecurity/tracee) **同時觀察同一批容器**。2026-12-23 以 mini-edr v0.1.0 測量（之後版本的重測結果見 [README](README.md#攻擊工具實測與產品比較)），本文由 `test/attack_report.py` 從原始結果產生。
 
 ## 結果
 

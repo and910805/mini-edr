@@ -1,0 +1,33 @@
+# Pauses the program behind a serious alert, and shows a page to decide what happens to it: docs/respond.md
+#   docker compose -f compose.yaml -f compose.respond.yaml up -d
+#   docker compose -f compose.yaml -f compose.respond.yaml logs console    (shows the address of the page)
+services:
+  mini-edr:
+    command: [-alerts-only, -state=/state, -state-group=65532, -hold=program]
+    cap_add: [KILL] # to pause programs of other users
+    group_add: ["65532"] # may give the socket to the console
+    volumes: ["state:/state"]
+
+  # A container of its own: it can be reached and sends notifications, but has no permissions and sees no other program.
+  console:
+    image: mini-edr
+    container_name: mini-edr-console
+    depends_on: [mini-edr]
+    command: [console]
+    environment: # from the environment, or a file named .env
+      MINI_EDR_WEBHOOK: ${MINI_EDR_WEBHOOK:-} # for notifications; empty for none
+      MINI_EDR_LANG: ${MINI_EDR_LANG:-en} # their language: en or zh
+    restart: unless-stopped
+    user: "65532:65532"
+    ports: ["127.0.0.1:8470:8470"] # only from this computer
+    volumes: ["state:/state:ro", "console:/data"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging:
+      driver: json-file
+      options: { max-size: 1m, max-file: "2" }
+
+volumes:
+  state:
+  console:

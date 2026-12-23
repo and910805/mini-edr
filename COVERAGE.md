@@ -2,7 +2,7 @@
 
 **中文**｜[English](COVERAGE.en.md)｜[回 README](README.md)
 
-以 [cve-repro-2026](https://github.com/and910805/cve-repro-2026) 的 70 個 CVE lab 測量 mini-edr 看得到什麼。2026-12-23 測量，由 `test/coverage.py` 產生。
+以 [cve-repro-2026](https://github.com/and910805/cve-repro-2026) 的 70 個 CVE lab 測量 mini-edr 看得到什麼。2026-12-23 以 v0.1.0 測量，由 `test/coverage.py` 產生。
 
 ## 方法
 

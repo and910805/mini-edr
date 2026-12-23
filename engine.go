@@ -5,6 +5,7 @@ import (
 	"hash/maphash"
 	"maps"
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -28,16 +29,19 @@ type Engine struct {
 
 	containersOnly bool // no alerts for programs outside containers
 	exceptions     []Exception
-	suppressed     uint64 // alerts dropped because of an exception
-	repeated       uint64 // alerts dropped because the same one was raised a moment ago
-	limited        uint64 // alerts dropped because of maxAlerts
+	allowed        []Exception // what the user called a false alarm, see learn.go
+	suppressed     uint64      // alerts dropped because of an exception
+	repeated       uint64      // alerts dropped because the same one was raised a moment ago
+	limited        uint64      // alerts dropped because of maxAlerts
 
 	// Files written by a service or its children, to notice when one is run.
 	// The path is needed as well: for a script, exec reports its interpreter.
 	byID   map[FileID]written
 	byPath map[containerPath]written
-	count  map[string]uint64        // files seen so far, by container
+	count  map[string]uint64        // files and renamed folders seen so far, by container
 	order  map[string][]writtenFile // by container, so that one cannot push out the files of another
+
+	started []started // oldest first
 
 	emptied Event // the last file that was opened and emptied
 
@@ -79,8 +83,17 @@ func (g *Engine) Handle(e Event) (*Proc, []Alert) {
 	if p == nil || e.Type == evFork {
 		return nil, nil
 	}
+	var late []Alert
 	switch e.Type { // what has to be known even if nothing is reported
+	case evSymlink:
+		if p.Origin != "" {
+			g.tree.names.linked(p.Container, e)
+			g.faked(p, e)
+		}
 	case evFile:
+		if e.Created {
+			g.tree.names.created(p.Container, e)
+		}
 		if e.ByCall && g.emptied.PID == e.PID && g.emptied.ID == e.ID { // the kernel empties a file after opening it
 			g.emptied = Event{}
 			return nil, nil
@@ -89,8 +102,13 @@ func (g *Engine) Handle(e Event) (*Proc, []Alert) {
 			g.emptied = e
 		}
 		g.remember(p, e)
+		g.faked(p, e)
 	case evRename:
 		g.moved(p, e)
+		g.faked(p, e)
+		if late = g.checkStarted(p, e); e.Mode == modeFolder && late == nil { // only to know where its files are
+			return nil, nil
+		}
 	case evExit:
 		if crashSignals[e.Signal] == "" {
 			return nil, nil
@@ -110,14 +128,23 @@ func (g *Engine) Handle(e Event) (*Proc, []Alert) {
 		if q := p.parent; q == nil || q.Container != p.Container { // a container starts
 			g.forgetEnded()
 		}
-		alerts = slices.Concat(checkExec(p), g.checkWritten(p, e), g.checkLookingAround(p), g.sigma.CheckExec(p))
+		written := g.checkWritten(p, e) // first: it can find out that p is no package manager
+		alerts = slices.Concat(checkExec(p), written, g.checkLookingAround(p), g.sigma.CheckExec(p))
 	case evFile:
-		alerts = append(checkFile(p, e), g.sigma.CheckFile(p, e)...)
+		alerts = slices.Concat(checkFile(p, e), g.checkStarted(p, e), g.sigma.CheckFile(p, e))
 		if e.Read && !e.Created {
 			alerts = append(alerts, checkRead(p, e.Path)...)
 		}
 	case evRename:
-		alerts = append(checkRename(p, e), g.sigma.CheckFile(p, e)...)
+		if e.Mode == modeFolder {
+			alerts = late
+			break
+		} else if e.Mode == modeLink {
+			alerts = checkLink(p, Event{From: "?", Path: e.Path}) // what it points to was checked when it was made
+		} else {
+			alerts = checkRename(p, e)
+		}
+		alerts = append(append(alerts, late...), g.sigma.CheckFile(p, e)...)
 	case evRead:
 		alerts = checkRead(p, e.Path)
 	case evDelete:
@@ -125,7 +152,7 @@ func (g *Engine) Handle(e Event) (*Proc, []Alert) {
 	case evChmod:
 		alerts = checkMode(p, e)
 	case evSymlink:
-		alerts = checkLink(p, e)
+		alerts = append(checkLink(p, e), g.checkStarted(p, e)...)
 	case evTrace:
 		alerts = checkTrace(p, g.tree.procs[e.Target])
 	case evSocket:
@@ -152,7 +179,8 @@ func (g *Engine) filter(p *Proc, e Event, alerts []Alert) []Alert {
 		g.seen[p.Container] = seen
 	}
 	for _, a := range alerts {
-		if slices.ContainsFunc(g.exceptions, func(x Exception) bool { return x.matches(a, p, e) }) {
+		known := func(x Exception) bool { return x.matches(a, p, e) }
+		if slices.ContainsFunc(g.exceptions, known) || slices.ContainsFunc(g.allowed, known) {
 			g.suppressed++
 			continue
 		}
@@ -213,22 +241,169 @@ func detail(a Alert, e Event) string {
 
 // checkWritten notices that a file written by a service is run.
 func (g *Engine) checkWritten(p *Proc, e Event) []Alert {
+	names := g.tree.names.in(p.Container)
 	by := g.byID[e.ID].by
 	if by == "" {
-		by = g.byPath[containerPath{p.Container, p.File}].by
+		by = g.writer(p, names.places(p.Cwd, p.given).found, "")
 	}
 	if by != "" {
-		p.Installer, p.installs = false, false // a written file can have the name of a package manager
+		p.written = true
+		p.untrust() // a written file can have the name of a package manager
 		return []Alert{{Rule: "EDR-006", Severity: "high", Reason: "a file written by " + by + " was run"}}
 	}
 	if q := p.Parent(); p.Installer && q != nil && q.installs {
 		return nil
 	}
-	if by = g.byPath[containerPath{p.Container, scriptArgument(p)}].by; by != "" { // job runners do this too
-		p.Installer, p.installs = false, false
-		return []Alert{{Rule: "EDR-006", Severity: "medium", Reason: "a script written by " + by + " was run with " + p.Image}}
+	if p.Installer && p.command.module && g.ownModules(p) {
+		p.untrust()
+	}
+	if p.command.given != "" {
+		places := names.places(p.Cwd, p.command.given).found
+		for _, end := range p.command.files(p) {
+			if by = g.writer(p, places, end); by != "" && end == packageJSON {
+				return []Alert{{Rule: "EDR-006", Severity: "low", Reason: "the package.json that names the script for " + p.Image + " was written by " + by}}
+			} else if by != "" { // job runners do this too
+				p.written = true
+				p.untrust()
+				return []Alert{{Rule: "EDR-006", Severity: "medium", Reason: "a script written by " + by + " was run with " + p.Image}}
+			}
+		}
+		if p.byService {
+			g.start(p, places)
+		}
+	}
+	if p.renamed != "" {
+		return []Alert{{Rule: "EDR-006", Severity: p.renamed, Reason: p.Image + " was started under another name that a service gave it: " + shorten(p.Link, 200), Attack: []string{"T1036.003"}}}
 	}
 	return nil
+}
+
+// writer returns the service that wrote one of the places, or "". What was written after a folder got another name is not there.
+func (g *Engine) writer(p *Proc, places []place, end string) string {
+	for _, at := range places {
+		if w := g.byPath[containerPath{p.Container, at.path + end}]; w.by != "" && w.n < at.before {
+			return w.by
+		}
+	}
+	return ""
+}
+
+// started is a script that a service has just started. The interpreter needs some time before it opens it.
+type started struct {
+	p     *Proc
+	files []string
+	time  time.Time
+}
+
+const (
+	maxStarted = 100
+	untilRead  = 10 * time.Second // the interpreter can be stopped in the meantime
+	untilPiped = time.Minute      // it waits until somebody writes to a named pipe
+)
+
+func (g *Engine) start(p *Proc, places []place) {
+	s := started{p: p, time: g.now()}
+	for _, at := range places[:min(5, len(places))] {
+		for _, end := range p.command.files(p) {
+			if end != packageJSON {
+				s.files = append(s.files, at.path+end)
+			}
+		}
+	}
+	g.started = slices.DeleteFunc(g.started, func(old started) bool { return s.time.Sub(old.time) >= untilPiped || g.tree.procs[old.p.PID] != old.p })
+	if len(g.started) >= maxStarted {
+		g.started = g.started[1:]
+	}
+	g.started = append(g.started, s)
+}
+
+// checkStarted notices that a script is written after it was started, but before the interpreter reads it.
+func (g *Engine) checkStarted(p *Proc, e Event) []Alert {
+	if len(g.started) == 0 || p.Origin == "" || p.Installer || e.Path == "" {
+		return nil
+	}
+	limit := untilRead
+	if e.Pipe {
+		limit = untilPiped
+	}
+	for i, s := range g.started {
+		if s.p.Container == p.Container && s.p.PID != p.PID && g.tree.procs[s.p.PID] == s.p && g.now().Sub(s.time) < limit && slices.ContainsFunc(s.files, func(f string) bool {
+			return f == e.Path || e.Type == evRename && e.Mode == modeFolder && strings.HasPrefix(f, e.Path+"/")
+		}) {
+			s.p.written = true
+			s.p.untrust()
+			g.started = slices.Delete(g.started, i, i+1)
+			return []Alert{{Rule: "EDR-006", Severity: "medium", Reason: p.Origin + " put a script in place that had just been started with " + s.p.Image + ": " + shorten(e.Path, 200)}}
+		}
+	}
+	return nil
+}
+
+// faked remembers that a service wrote, renamed or linked something with the name of a package manager.
+// The name of a script is then no reason to trust it, wherever it is.
+func (g *Engine) faked(p *Proc, e Event) {
+	if p.Origin == "" || p.Installer || p.manager != "" || e.Type == evRead || isPython(p) && rePyCache.MatchString(e.Path) {
+		return
+	}
+	for _, name := range fakes(e.Path) {
+		if e.Type == evSymlink && slices.Contains(fakes(path.Base(e.From)), name) {
+			continue // "npm" is a link to "npm-cli.js". If that is not the real one, it is known already
+		}
+		names := g.tree.names.open(p.Container)
+		if names.fakes[name] {
+			continue
+		}
+		names.fakes[name] = true
+		var running []*Proc // first all, because the ones above tell which are part of it
+		for _, q := range g.tree.procs {
+			if q.Container == p.Container && q.Installer && q.under(func(up *Proc) bool { return up.manager == name }) {
+				running = append(running, q)
+			}
+		}
+		for _, q := range running {
+			q.untrust()
+		}
+	}
+}
+
+// under tells whether p or a program above it is one that is looked for.
+func (p *Proc) under(is func(*Proc) bool) bool {
+	for q, i := p, 0; q != nil && i < maxDepth; q, i = q.parent, i+1 {
+		if is(q) {
+			return true
+		}
+	}
+	return false
+}
+
+// ownModules tells whether a service put modules where Python looks first when it is started with -m.
+func (g *Engine) ownModules(p *Proc) bool {
+	module := func(container, file string) bool {
+		return container == p.Container && path.Dir(file) == p.Cwd && reModule.MatchString(file)
+	}
+	for key := range g.byPath {
+		if module(key.container, key.path) {
+			return true
+		}
+	}
+	if names := g.tree.names.in(p.Container); names != nil {
+		for name := range names.links {
+			if module(p.Container, name) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+var reModule = regexp.MustCompile(`\.(pyc?|so)$`)
+
+// untrust takes back what the name of a program or script allows it to do.
+func (p *Proc) untrust() {
+	p.manager, p.Installer, p.installs = "", false, false
+	if reService.MatchString(p.Image) {
+		p.Service, p.Origin = true, p.Image
+	}
 }
 
 func (g *Engine) remember(p *Proc, e Event) {
@@ -296,21 +471,40 @@ func (g *Engine) forgetEnded() {
 			delete(g.count, c)
 		}
 	}
+	for c := range g.tree.names.of {
+		if !alive[c] {
+			g.tree.names.close(c)
+		}
+	}
+	maps.DeleteFunc(g.count, func(c string, _ uint64) bool { return !alive[c] }) // also for those with links only
 	maps.DeleteFunc(g.seen, func(c string, _ map[string]time.Time) bool { return !alive[c] })
 }
 
 // moved keeps track of a file written by a service when it gets another name.
 // The old name stays: it still exists after a hard link or a failed rename.
 func (g *Engine) moved(p *Proc, e Event) {
+	if e.Mode == modeLink || e.Mode == modeFolder { // only files are written, but their numbers are used again
+		if p.Origin != "" && !(p.Installer && e.Mode == modeFolder) {
+			g.count[p.Container]++ // to know what was written before
+			g.tree.names.moved(p.Container, e, g.count[p.Container])
+		}
+		return
+	}
 	to := containerPath{p.Container, e.Path}
 	by := g.byID[e.ID].by
 	if by == "" {
 		by = g.byPath[containerPath{p.Container, e.From}].by
 	}
-	if by == "" {
-		delete(g.byPath, to) // the file that had this name is gone
-	} else if e.Path != "" && g.byPath[to].by == "" {
-		g.add(e.ID, to, by)
+	switch {
+	case by != "":
+		if e.Path != "" && g.byPath[to].by == "" {
+			g.add(e.ID, to, by)
+		}
+	case p.Origin == "" || p.Installer:
+		delete(g.byPath, to) // the file that had this name is gone. A service could ask for a rename that is refused
+	}
+	if p.Origin != "" {
+		g.tree.names.moved(p.Container, e, g.count[p.Container])
 	}
 }
 

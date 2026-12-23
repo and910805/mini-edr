@@ -9,7 +9,7 @@ import collections, json, re, subprocess, sys, tempfile, time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from cases import CHROOT, FASTOPEN, FEXECVE, INTERPRETER, LINKS, LONG, MEMFD, MEMORY, SETUID, SNIFF, SWAP
+from cases import CHROOT, FASTOPEN, FEXECVE, HARDLINK, INSTALLER, INTERPRETER, LINKS, LOADER, LONG, MEMFD, MEMORY, MOVED, SETUID, SNIFF, SWAP, SYMLINK
 
 ROOT = Path(__file__).resolve().parent.parent
 LABS = Path(sys.argv[1] if len(sys.argv) > 1 else ROOT.parent / "cve-repro-2026").resolve()
@@ -128,7 +128,7 @@ SCRIPTS = [
     ("empty the command history", "fs.writeFileSync('/root/.ash_history', 'x'); fs.writeFileSync('/root/.ash_history', '')", {R17}),
     ("shorten a log of the system", "fs.mkdirSync('/var/log', {recursive: true}); fs.writeFileSync('/var/log/auth.log', 'x'); const f = fs.openSync('/var/log/auth.log', 'a'); fs.ftruncateSync(f)", {R17}),
     ("setuid program", "fs.writeFileSync('/srv/s', ''); fs.chmodSync('/srv/s', 0o4755)", {R18}),
-    ("start through the loader", "fs.copyFileSync('/bin/busybox', '/srv/a'); r('child_process').execFileSync('/lib/ld-musl-x86_64.so.1', ['--argv0', 'true', '/srv/a'])", {R6}),
+    ("start through the loader", "fs.copyFileSync('/bin/busybox', '/srv/a'); r('child_process').execFileSync('/lib/ld-musl-x86_64.so.1', ['--argv0', 'true', '/srv/a'])", {R6, "EDR-015 low"}),
     ("option injection in tar", "try { r('child_process').execFileSync('tar', ['-cf', '/srv/a.tar', '--to-command=sh', '/etc/hostname']) } catch {}", {R13}),
 ]
 # Attacks that need another program. The upload keeps the name that the sender chose.
@@ -152,6 +152,10 @@ OTHER = [
     ("setuid program without chmod()", PYTHON, ["python3", "-c", SETUID], {R18}),
     ("symbolic links", PYTHON, ["python3", "-c", LINKS], {R4, "EDR-029 medium"}),
     ("path of 1,000 characters", PYTHON, ["python3", "-c", LONG], {R5}),
+    *((name, PYTHON, ["python3", "-c", code], {R1, "EDR-006 medium", R3}) for name, code in (
+        ("shell behind a symbolic link", SYMLINK), ("shell behind a hard link", HARDLINK),
+        ("shell behind a renamed hard link", MOVED), ("shell behind a link, by the loader", LOADER))),
+    ("code that names a package manager", PYTHON, ["python3", "-c", INSTALLER], {R5}),
     ("script with an unusual interpreter", PYTHON, ["python3", "-c", INTERPRETER], {R1, R6}),
     ("memory of another process", PYTHON, ["python3", "-c", MEMORY], {R19}),
     ("record network traffic", PYTHON, ["python3", "-c", SNIFF], {R20}),

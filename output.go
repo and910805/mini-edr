@@ -14,7 +14,7 @@ import (
 const schema = 1
 
 type record struct {
-	Type string `json:"type"` // ready, exec, file, rename, read, delete, chmod, trace, socket, crash, connect, alert or stats
+	Type string `json:"type"` // ready, exec, file, rename, read, delete, chmod, trace, socket, crash, connect, alert, response or stats
 	Time string `json:"time"`
 	Host string `json:"host"`
 
@@ -25,6 +25,7 @@ type record struct {
 	Attack   []string `json:"attack,omitempty"`
 	Author   string   `json:"rule_author,omitempty"`
 	URL      string   `json:"rule_url,omitempty"`
+	AlertID  uint64   `json:"alert_id,omitempty"` // see numbers in learn.go
 
 	// the program
 	Container       string   `json:"container,omitempty"`
@@ -36,6 +37,7 @@ type record struct {
 	UID             *uint32  `json:"uid,omitempty"`
 	Chain           string   `json:"chain,omitempty"`
 	Exe             string   `json:"exe,omitempty"`
+	Link            string   `json:"link,omitempty"`
 	Script          string   `json:"script,omitempty"`
 	Args            []string `json:"args,omitempty"`
 	Truncated       bool     `json:"args_truncated,omitempty"`
@@ -57,6 +59,7 @@ type record struct {
 
 	*Ready
 	*Stats
+	*Response
 }
 
 // Ready is printed once, when the sensor watches.
@@ -93,7 +96,8 @@ type Output struct {
 	line bytes.Buffer
 	enc  *json.Encoder // writes to line
 	host string
-	boot time.Time // when the machine started, to turn kernel times into dates
+	tee  func([]byte) // gets a copy of all lines but those about single events
+	boot time.Time    // when the machine started, to turn kernel times into dates
 }
 
 func NewOutput(w io.Writer, host string) *Output {
@@ -116,6 +120,9 @@ func (o *Output) write(r record, at time.Time) error {
 			return err
 		}
 	}
+	if o.tee != nil && (r.Type == "alert" || r.Type == "response" || r.Type == "ready" || r.Type == "stats") {
+		o.tee(o.line.Bytes())
+	}
 	_, err := o.w.Write(o.line.Bytes())
 	return err
 }
@@ -126,7 +133,7 @@ const maxLine = 16000
 
 func (r *record) shorten() {
 	r.Shortened = true
-	for _, s := range []*string{&r.Reason, &r.Chain, &r.Exe, &r.Script, &r.Cwd, &r.Path, &r.From} {
+	for _, s := range []*string{&r.Reason, &r.Chain, &r.Exe, &r.Link, &r.Script, &r.Cwd, &r.Path, &r.From} {
 		*s = cut(*s, 1000)
 	}
 	for _, list := range []*[]string{&r.Args, &r.ParentArgs} {
@@ -171,14 +178,14 @@ func runeLen(c rune) int {
 	return utf8.RuneLen(c)
 }
 
-// event prints an event unless alertsOnly is set, and then its alerts.
-func (o *Output) event(p *Proc, e Event, alerts []Alert, alertsOnly bool) error {
+// event prints an event unless alertsOnly is set, and then its alerts with their numbers.
+func (o *Output) event(p *Proc, e Event, alerts []Alert, ids []uint64, alertsOnly bool) error {
 	if alertsOnly && len(alerts) == 0 {
 		return nil
 	}
 	uid, at := e.UID, o.boot.Add(time.Duration(e.Time))
 	r := record{Type: "exec", Container: p.Container, ContainerID: p.ContainerID, PID: p.PID, ProcessID: p.ID(),
-		UID: &uid, Chain: p.Chain(), Exe: p.Path, Args: p.CommandLine(), Truncated: p.Truncated}
+		UID: &uid, Chain: p.Chain(), Exe: p.Path, Link: p.Link, Args: p.CommandLine(), Truncated: p.Truncated}
 	if p.seeded {
 		r.Exe = p.Image // the folder is not known
 	} else if p.File != p.Path {
@@ -219,7 +226,8 @@ func (o *Output) event(p *Proc, e Event, alerts []Alert, alertsOnly bool) error 
 			return err
 		}
 	}
-	for _, a := range alerts {
+	for i, a := range alerts {
+		r.AlertID = ids[i]
 		r.Type, r.Rule, r.Severity, r.Reason, r.Attack, r.Author, r.URL = "alert", a.Rule, a.Severity, a.Reason, a.Attack, a.Author, a.URL
 		if q := p.Parent(); sameContainer(p, q) { // the program before it in chain
 			r.ParentArgs = q.CommandLine()

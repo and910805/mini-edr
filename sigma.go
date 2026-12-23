@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"hash/maphash"
 	"io/fs"
+	"maps"
 	"path"
 	"regexp"
 	"slices"
@@ -189,16 +190,43 @@ func routineStart(p *Proc) bool {
 	return routine(p) || p.Service && (!sameContainer(p, q) || q.Origin == "") && byHand(p)
 }
 
-// match returns an alert for every rule of the category that fits the fields.
+// program is the path that the rules see. They look for "/sh" at the end, also when busybox was started as "/tmp/x".
+func (p *Proc) program() string {
+	if p.Link != "" && path.Base(p.Path) != p.Image {
+		return path.Join(path.Dir(p.Path), p.Image)
+	}
+	return p.Path
+}
+
+// startedAs is the path that was used to start the program: "/tmp/x" for a link to /bin/sh. Rules about folders like /tmp look for this one.
+func (p *Proc) startedAs() string {
+	if p.Link != "" && p.File == p.Path { // otherwise it is the link to a script
+		return p.Link
+	}
+	return p.program()
+}
+
+// match returns an alert for every rule of the category that fits the fields, with the real name of the program or the one that was used.
 func (s *Sigma) match(category string, p *Proc, routine bool, fields map[string]string) []Alert {
-	fields["Image"], fields["User"] = p.Path, strconv.Itoa(int(p.UID))
+	fields["Image"], fields["User"] = p.program(), strconv.Itoa(int(p.UID))
 	if p.UID == 0 {
 		fields["User"] = "root"
 	}
-	entry := &sigmalite.LogEntry{Fields: fields}
+	entries := []*sigmalite.LogEntry{{Fields: fields}}
+	image, parent := p.startedAs(), fields["ParentImage"]
+	if parent != "" {
+		parent = p.ParentProcess().startedAs()
+	}
+	if image != fields["Image"] || parent != fields["ParentImage"] {
+		used := maps.Clone(fields)
+		if used["Image"] = image; parent != "" {
+			used["ParentImage"] = parent
+		}
+		entries = append(entries, &sigmalite.LogEntry{Fields: used})
+	}
 	var out []Alert
 	for _, r := range s.rules[category] {
-		if r.Detection.Matches(entry, nil) {
+		if slices.ContainsFunc(entries, func(e *sigmalite.LogEntry) bool { return r.Detection.Matches(e, nil) }) {
 			level := string(r.Level)
 			if shellBelow[r.ID] && shells[p.Image] {
 				if level = "low"; strings.ContainsAny(shellCommand(p.Args), ";|&`$<>\n") { // more than one command
@@ -216,11 +244,13 @@ func (s *Sigma) match(category string, p *Proc, routine bool, fields map[string]
 
 func (s *Sigma) CheckExec(p *Proc) []Alert {
 	fields := map[string]string{"CommandLine": strings.Join(p.Args, " "), "ParentImage": "", "ParentCommandLine": ""}
+	parent := ""
 	if q := p.ParentProcess(); q != nil {
-		fields["ParentImage"], fields["ParentCommandLine"] = q.Path, strings.Join(q.Args, " ")
+		fields["ParentImage"], fields["ParentCommandLine"], parent = q.program(), strings.Join(q.Args, " "), q.startedAs()
 	}
 	low := routineStart(p)
-	key := maphash.String(s.seed, strings.Join([]string{strconv.FormatBool(low), p.Path, strconv.Itoa(int(p.UID)), fields["CommandLine"], fields["ParentImage"], fields["ParentCommandLine"]}, "\x00"))
+	key := maphash.String(s.seed, strings.Join([]string{strconv.FormatBool(low), p.program(), p.startedAs(), strconv.Itoa(int(p.UID)), fields["CommandLine"],
+		fields["ParentImage"], parent, fields["ParentCommandLine"]}, "\x00"))
 	alerts, known := s.starts[key]
 	if !known {
 		if len(s.starts) >= 10000 {

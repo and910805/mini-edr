@@ -22,10 +22,10 @@ var intruderTools = func() map[string]Alert {
 	add("medium", "a network scanner", "T1046", "nmap", "masscan", "zmap", "rustscan", "naabu", "unicornscan", "hping3", "fscan", "arp-scan", "netdiscover",
 		"nikto", "sqlmap", "gobuster", "ffuf", "feroxbuster", "dirb", "wfuzz", "nuclei", "enum4linux", "smbmap", "kube-hunter")
 	add("medium", "a tool that records network traffic", "T1040", "tcpdump", "tshark", "dumpcap", "ngrep", "tcpflow", "ettercap", "bettercap", "dsniff")
-	add("medium", "a tool for raw connections", "T1095", "nc", "ncat", "netcat", "nc.openbsd", "nc.traditional", "socat", "telnet", "pwncat")
+	add("medium", "a tool for raw connections", "T1095", "nc", "ncat", "netcat", "nc.openbsd", "nc.traditional", "socat", "telnet", "inetutils-telnet", "telnet.netkit", "pwncat")
 	add("medium", "a tunnel", "T1572", "chisel", "ngrok", "frpc", "frps", "gost", "ligolo", "ligolo-ng", "cloudflared", "iodine", "dnscat", "dns2tcpc", "sshuttle", "autossh", "devtunnel", "bore", "rathole")
 	add("medium", "a tool that hides the origin of connections", "T1090", "proxychains", "proxychains4", "torsocks", "tor", "redsocks", "3proxy")
-	add("medium", "a tool that copies files between machines", "T1105", "scp", "sftp", "ftp", "tftp", "lftp", "ncftp", "smbclient")
+	add("medium", "a tool that copies files between machines", "T1105", "scp", "sftp", "ftp", "tnftp", "inetutils-ftp", "tftp", "lftp", "ncftp", "smbclient")
 	add("medium", "a program that runs commands on another machine", "T1021.004", "ssh", "dbclient", "rsh", "rlogin", "rexec")
 	add("high", "a tool that guesses passwords", "T1110", "hydra", "medusa", "ncrack", "patator", "crowbar", "john", "hashcat", "kerbrute", "crackmapexec", "netexec", "nxc")
 	add("medium", "a tool that enters passwords for ssh", "T1110", "sshpass")
@@ -41,7 +41,7 @@ var reMining = regexp.MustCompile(`(?i)\bstratum\d*\+(tcp|udp|ssl|tls|ws)|--dona
 // checkTool looks for programs that intruders bring along or use to look around.
 func checkTool(p *Proc) []Alert {
 	a, ok := intruderTools[p.Image]
-	for _, script := range []string{p.File, scriptArgument(p)} {
+	for _, script := range []string{p.File, p.command.script, p.Link} {
 		if name := path.Base(script); !ok && !(npmNames[name] && script != p.Path) {
 			a, ok = intruderTools[name]
 		}
@@ -364,8 +364,7 @@ var (
 )
 
 func checkShell(p, parent *Proc) (out []Alert) {
-	options, _ := startOptions(p)
-	interactive := shells[p.Image] && slices.ContainsFunc(options, func(a string) bool {
+	interactive := shells[p.Image] && slices.ContainsFunc(p.command.options, func(a string) bool {
 		return a == "--interactive" || len(a) > 1 && a[0] == '-' && a[1] != '-' && strings.Contains(a, "i")
 	})
 	switch {
@@ -380,12 +379,16 @@ func checkShell(p, parent *Proc) (out []Alert) {
 		out = append(out, Alert{Rule: "EDR-017", Severity: "medium", Reason: p.Origin + " started a shell that keeps no command history", Attack: []string{"T1690", "T1070.003"}})
 	}
 	if parent != nil && p.Image != parent.Image {
+		name := parent.Image
+		if used := path.Base(parent.startedAs()); !quiet[name] && !databases[name] && (quiet[used] || databases[used]) { // something else that is called "mysqld"
+			name = used
+		}
 		switch {
-		case quiet[parent.Image]:
-			out = append(out, Alert{Rule: "EDR-026", Severity: "high", Reason: parent.Image + " started another program (" + p.Image + ")", Attack: []string{"T1190"}})
-		case databases[parent.Image] && shellCommand(p.Args) == "locale -a": // PostgreSQL, when it sets up its files
-		case databases[parent.Image]:
-			out = append(out, Alert{Rule: "EDR-026", Severity: "medium", Reason: parent.Image + " started another program (" + p.Image + ")", Attack: []string{"T1190"}})
+		case quiet[name]:
+			out = append(out, Alert{Rule: "EDR-026", Severity: "high", Reason: name + " started another program (" + p.Image + ")", Attack: []string{"T1190"}})
+		case databases[name] && shellCommand(p.Args) == "locale -a": // PostgreSQL, when it sets up its files
+		case databases[name]:
+			out = append(out, Alert{Rule: "EDR-026", Severity: "medium", Reason: name + " started another program (" + p.Image + ")", Attack: []string{"T1190"}})
 		}
 	}
 	return out
@@ -394,6 +397,6 @@ func checkShell(p, parent *Proc) (out []Alert) {
 // --- looking around ----------------------------------------------------------------------
 
 // Commands that show something about the machine. One alone means little.
-var lookAround = set("whoami", "id", "groups", "hostname", "uname", "ifconfig", "ip", "route", "netstat", "ss", "arp", "ps", "pstree", "w", "who", "users", "last", "lastlog",
+var lookAround = set("whoami", "id", "groups", "hostname", "uname", "ifconfig", "ip", "route", "netstat", "ss", "arp", "ps", "pstree", "w", "w.procps", "who", "users", "last", "lastlog",
 	"getent", "lsblk", "lscpu", "lspci", "lsusb", "lsmod", "dmidecode", "mount", "df", "free", "uptime", "printenv", "lsof", "dmesg", "systemd-detect-virt", "hostnamectl",
 	"locale", "nmcli", "findmnt", "finger", "arch", "nproc", "vmstat")

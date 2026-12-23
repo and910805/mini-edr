@@ -11,11 +11,13 @@ mini-edr has two sets of rules: 29 behaviour rules of its own (EDR-001 to EDR-02
 | Service | A process that serves others or runs their code: node, java, php, python, ruby, nginx, Apache, PostgreSQL, Redis and others. `-services` adds names |
 | Child of a service | Anything that a service started, however many programs are in between |
 | Through a shell | The service started a shell, and the shell started the program |
-| Installation | npm, pip, composer and others while they install packages, and whatever they start. Writing and running programs is their job. Rules 005, 007, 013, 018 and 028 therefore do not apply, 006 ignores the files they wrote, 004 keeps only login files and scheduled jobs, and 021 to 027 keep only high alerts. The other rules apply as usual, because malicious packages read credentials (012), create links (029) or download programs (008). Normal install scripts that download something can raise 008 too |
+| Installation | npm, pip, composer and others while they install packages, and whatever they start. Writing and running programs is their job. Rules 005, 007, 013, 018 and 028 therefore do not apply, 006 ignores the files they wrote, 004 keeps only login files and scheduled jobs, and 021 to 027 keep only high alerts. The other rules apply as usual, because malicious packages read credentials (012), create links (029) or download programs (008). Normal install scripts that download something can raise 008 too. If a service starts an installation, EDR-022 reports it (low). A package manager that a service wrote or changed is no longer treated as one |
 
 Tools that manage systems (Ansible, Puppet, Chef, cloud-init, dnf and others) do not count as services.
 
 The rules look at services and their children only, with three exceptions: EDR-006 (running a file that a service wrote), EDR-009 (IP lists) and the kernel settings in EDR-016 apply to every process in a container. Shell commands that an administrator runs with `docker exec`, and start scripts written for a shell, therefore usually trigger nothing.
+
+Programs are recognised by the real name of their file, not by the name used to start them: `/bin/sh` started through a link `/tmp/x` is still a shell. Installations are recognised by the script or module that really runs, so `python3 -c 'code' npm install` is none.
 
 Services are recognised by program name: a command or script run with python, node, perl or php counts as a service itself. The [Sigma rules](#sigma-rules) apply to every process.
 
@@ -34,9 +36,9 @@ Services are recognised by program name: a command or script run with python, no
 | **Execution** | | | |
 | [EDR-001](#edr-001) | low | A service starts a shell | T1059.004 |
 | [EDR-002](#edr-002) | medium | A service starts a shell whose command line has a command substitution | T1059.004, T1190 |
-| [EDR-006](#edr-006) | high / medium | A file written by a service is run | T1105 |
+| [EDR-006](#edr-006) | high / medium / low | A file written by a service is run, or a system program that a service gave another name | T1105, T1036.003 |
 | [EDR-013](#edr-013) | high / medium | A service starts a program with an option that runs other code | T1059 |
-| [EDR-015](#edr-015) | high / medium | A service starts a program that has no file on disk | T1620 |
+| [EDR-015](#edr-015) | high / medium / low | A service starts a program that has no file on disk, or in a way that hides which one it is | T1620, T1036 |
 | [EDR-026](#edr-026) | high / medium | A database or web server starts another program | T1190 |
 | [EDR-027](#edr-027) | high / medium | A service opens an interactive shell or a terminal | T1059.004, T1059.006 |
 | [EDR-011](#edr-011) | medium / high | A service crashes | T1190, T1499.004 |
@@ -92,8 +94,11 @@ Also normal: start and cron commands written in shell.
 |---|---|
 | high | The file is started directly |
 | medium | The file is given to a shell or interpreter, as in `sh /srv/x`. Job schedulers do this too |
+| medium | The interpreter was already started, and then the service put the script in place that it reads |
+| medium | A service gave a system program that rules look for (a shell, `id`, `curl`, `nc` and others) another name, or started it by that name, as when `/tmp/x` leads to `/bin/sh`; or it started another system program by the name of a service or shell, as when `/tmp/mysqld` leads to `/usr/bin/sort`. This makes a program look like another one |
+| low | Any other system program started by a name that a service gave it; `node .` in a folder whose `package.json` a service wrote |
 
-The last 10,000 files written in each container are remembered.
+The last 10,000 files written in each container are remembered, and the last 10,000 new names.
 
 ### EDR-013
 
@@ -112,12 +117,16 @@ Also normal: monitoring agents for Java.
 
 ### EDR-015
 
-**A service starts a program that has no file on disk.** This avoids file scanners.
+**A service starts a program that has no file on disk, or in a way that hides which one it is.** This avoids file scanners, and rules that go by name.
 
 | Severity | Case |
 |---|---|
 | high | The program was created in memory with `memfd_create`, or deleted before it was started |
 | medium | A script is run through an open file, as in `bash /proc/self/fd/4`, so nobody can tell whether it is on disk |
+| medium | Nobody can tell which program or script really runs: the path has too many links or more than 48 folders, or leads through the folder of another process |
+| low | A program is started through the dynamic loader, as in `/lib64/ld-linux-x86-64.so.2 /bin/sh`. `ldd` does this too |
+
+The other rules still see the real program: a shell started through the dynamic loader triggers EDR-001 and the rest as usual.
 
 ### EDR-026
 
@@ -188,7 +197,7 @@ Also normal: services that host Git rewrite their own `authorized_keys`.
 
 ### EDR-005
 
-**A service writes a program file (medium).** The name ends in `.php`, `.jsp`, `.aspx`, `.js`, `.py`, `.sh`, `.so` or similar, or is `.htaccess` or `.user.ini`. Typical of web shells. Low in a `.cache` folder, but still medium for files that a web server can run directly, such as `.php` and `.jsp`. A symbolic link with such a name counts too.
+**A service writes a program file (medium).** The name ends in `.php`, `.jsp`, `.aspx`, `.js`, `.py`, `.sh`, `.so` or similar, or is `.htaccess` or `.user.ini`. Typical of web shells. Low in a `.cache` folder, but still medium for files that a web server can run directly, such as `.php` and `.jsp`. A symbolic link with such a name counts too, except for libraries (`.so`). `__pycache__`, which Python writes by itself, is low. `.pth` counts only in `site-packages`, where Python runs what is in it; elsewhere such files are mostly models.
 
 Also normal: caches of template engines, programs that update themselves, front-end builds. A fixed place can be excepted with `path`.
 
@@ -290,7 +299,7 @@ In an ordinary container the files of the first two rows are read-only: opening 
 |---|---|
 | high | Loading kernel modules, `nsenter`, shutting down, formatting a disk, deleting system folders |
 | medium | Adding or changing accounts, scheduled jobs or system services; installing system packages; mounting; using `docker` or `kubectl`; `chattr`, `setcap`; encrypting files with a password (`gpg -c`, `openssl enc`, `zip -P`); destroying files with `shred` |
-| low | Asking for the installed system packages; changing the time of a file with `touch` |
+| low | Asking for the installed system packages; changing the time of a file with `touch`; starting npm, pip, composer or others to install packages or run commands (`npm start`, `npx`, `bundle exec`), or creating a Python venv |
 
 Also normal: backups encrypted with a password; services that manage containers (Portainer, CI runners).
 

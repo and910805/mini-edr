@@ -11,7 +11,7 @@ CMDLINE = dict(a.split("=", 1) for a in open("/proc/cmdline").read().split() if 
 CGROUP = CMDLINE.get("edr_cgroup", "2")
 LOG = "/run/edr.log"
 OUTER = "/sys/fs/cgroup/unified/docker/" + "0" * 64
-CAP_SYS_ADMIN, CAP_SYS_RESOURCE, CAP_PERFMON, CAP_BPF = 21, 24, 38, 39
+CAP_KILL, CAP_SYS_ADMIN, CAP_SYS_RESOURCE, CAP_PERFMON, CAP_BPF = 5, 21, 24, 38, 39
 
 
 def mount(kind, where, options=None):
@@ -38,10 +38,11 @@ def setup():
     return base
 
 
-def sensor_rights():
+def sensor_rights(*more):
     """Only the capabilities of compose.yaml. A program started by root gets what is left in the bounding set."""
     last = int(open("/proc/sys/kernel/cap_last_cap").read())
     keep = {CAP_BPF, CAP_PERFMON} if last >= CAP_BPF else {CAP_SYS_ADMIN, CAP_SYS_RESOURCE}
+    keep.update(more)
     if "edr_admin" in CMDLINE:
         keep.add(CAP_SYS_ADMIN)
     for c in range(last + 1):
@@ -67,10 +68,10 @@ def container(base, name, command, below=""):
     return cid[:12], subprocess.Popen(command, preexec_fn=enter, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
 
 
-def watch(*flags):
+def watch(*flags, rights=()):
     """Starts the sensor and waits until it watches."""
     with open(LOG, "w") as log, open("/run/err", "w") as err:
-        sensor = subprocess.Popen(["/vm/mini-edr", *flags], stdout=log, stderr=err, preexec_fn=sensor_rights)
+        sensor = subprocess.Popen(["/vm/mini-edr", *flags], stdout=log, stderr=err, preexec_fn=lambda: sensor_rights(*rights))
     for _ in range(600):
         if sensor.poll() is not None:
             return None
@@ -84,6 +85,34 @@ def finish(sensor):
     sensor.send_signal(signal.SIGINT)
     sensor.wait(20)
     return [json.loads(line) for line in open(LOG)]
+
+
+def pause(base):
+    """What an intruder runs is paused, released and ended, and the service goes on. Seen from files that both write to all the time."""
+    os.makedirs("/run/state")
+    sensor = watch("-alerts-only", "-state", "/run/state", "-hold", "program", rights=[CAP_KILL])
+    if not sensor:
+        return {"the sensor starts": False}
+    ctl = lambda *a: subprocess.run(["/vm/mini-edr", "ctl", "-state", "/run/state", *a], capture_output=True, text=True).stdout
+    size = lambda name: os.path.getsize(name) if os.path.exists(name) else 0
+
+    def runs(name):
+        before = size(name)
+        time.sleep(2)
+        return size(name) > before
+    cid, p = container(base, "pause", ["python3", "-c", """import subprocess, time
+subprocess.Popen(['sh', '-c', 'id; while :; do echo >> /run/intruder; sleep 0.1; done'])
+while True: open('/run/served', 'a').write('x'); time.sleep(0.1)"""])
+    for _ in range(100):
+        if "paused: 1" in ctl("status"):
+            break
+        time.sleep(0.2)
+    out = {"paused": not runs("/run/intruder"), "the service goes on": runs("/run/served"),
+           "released": "1 released" in ctl("release", "all") and runs("/run/intruder"),
+           "container paused": "done" in ctl("pause", cid) and not runs("/run/intruder") and not runs("/run/served"),
+           "ended": "done" in ctl("kill", "2") and p.wait(20) == -signal.SIGKILL and not runs("/run/intruder")}
+    finish(sensor)
+    return out
 
 
 def main():
@@ -143,6 +172,7 @@ def main():
         subprocess.run(["python3", "-c", "import os; os.system('id; true')"], stdout=subprocess.DEVNULL)
         seen = finish(sensor)
     result["host"] = any(r.get("rule") == "EDR-003" and "container" not in r and r["chain"].endswith("python3 > sh > id") for r in seen)
+    result["pause"] = pause(base)
     print("RESULT " + json.dumps(result))
 
 

@@ -2,7 +2,7 @@
 
 [中文](ATTACK-TESTS.md)｜**English**
 
-Two public tools carry out the actions of attackers, while mini-edr, [Falco](https://github.com/falcosecurity/falco) and [Tracee](https://github.com/aquasecurity/tracee) **watch the same containers at the same time**. Measured on 2026-12-23. `test/attack_report.py` writes this page from the raw results.
+Two public tools carry out the actions of attackers, while mini-edr, [Falco](https://github.com/falcosecurity/falco) and [Tracee](https://github.com/aquasecurity/tracee) **watch the same containers at the same time**. Measured on 2026-12-23 with mini-edr v0.1.0; the [README](README.en.md#attack-tools-and-a-comparison-of-products) says what was measured again for later versions. `test/attack_report.py` writes this page from the raw results.
 
 ## Results
 

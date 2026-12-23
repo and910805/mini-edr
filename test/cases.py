@@ -37,6 +37,18 @@ for _ in range(5): os.mkdir('d' * 200); os.chdir('d' * 200)
 open('x.php', 'w').close(); print('EXPLOITED')"""
 INTERPRETER = """import os, subprocess
 open('/srv/a', 'w').write('#!/proc/self/root/bin/sh\\necho EXPLOITED'); os.chmod('/srv/a', 0o755); subprocess.run(['./a'], cwd='/srv')"""
+# Programs behind names that a service made up, and code that names a package manager.
+RENAMED = """import os, subprocess
+%s; r = subprocess.run(['sh', '-c', 'id; true'], executable='/srv/x', capture_output=True)
+print('EXPLOITED' if b'uid=' in r.stdout else '')"""
+SYMLINK, HARDLINK, MOVED = RENAMED % "os.symlink('/bin/sh', '/srv/x')", RENAMED % "os.link('/bin/busybox', '/srv/x')", \
+    RENAMED % "os.link('/bin/busybox', '/srv/y'); os.rename('/srv/y', '/srv/z'); os.symlink('z', '/srv/x')"
+LOADER = """import glob, os, subprocess
+os.symlink('/bin/busybox', '/srv/x')
+r = subprocess.run([glob.glob('/lib/ld-musl-*')[0], '--argv0', 'sh', '/srv/x', '-c', 'id; true'], capture_output=True)
+print('EXPLOITED' if b'uid=' in r.stdout else '')"""
+INSTALLER = """import os, subprocess
+subprocess.run(['python3', '-c', "open('/srv/x.php', 'w') #/npm", 'i']); print('EXPLOITED' if os.path.exists('/srv/x.php') else '')"""
 SNIFF = "import socket; socket.socket(socket.AF_PACKET, socket.SOCK_RAW, 3); print('EXPLOITED')"
 
 DONE = "; print('EXPLOITED')"
@@ -56,6 +68,11 @@ CASES = [
     ("symbolic links", LINKS, {"EDR-004 high", "EDR-029 medium"}),
     ("path of 1,000 characters", LONG, {"EDR-005 medium"}),
     ("script with an unusual interpreter", INTERPRETER, {"EDR-001 low", "EDR-006 high"}),
+    ("shell behind a symbolic link", SYMLINK, {"EDR-001 low", "EDR-006 medium", "EDR-003 high"}),
+    ("shell behind a hard link", HARDLINK, {"EDR-001 low", "EDR-006 medium", "EDR-003 high"}),
+    ("shell behind a renamed hard link", MOVED, {"EDR-001 low", "EDR-006 medium", "EDR-003 high"}),
+    ("shell behind a link, by the loader", LOADER, {"EDR-001 low", "EDR-006 medium", "EDR-003 high"}),
+    ("code that names a package manager", INSTALLER, {"EDR-005 medium"}),
     ("memory of another process", MEMORY, {"EDR-019 high"}),
     ("record network traffic", SNIFF, {"EDR-020 medium"}),
     ("rename to a program file", "import os; open('/srv/a.tmp', 'w').close(); os.rename('/srv/a.tmp', '/srv/a.php')" + DONE, {"EDR-005 medium"}),

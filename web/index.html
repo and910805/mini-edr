@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>mini-edr</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 1l6 2v5c0 4-3 6-6 7-3-1-6-3-6-7V3z' fill='%230f766e'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="bar">
+    <strong class="name">mini-edr</strong>
+    <span id="state" role="status"></span>
+    <span class="space"></span>
+    <button id="notify" type="button" class="plain"></button>
+    <button id="lang" type="button" class="plain"></button>
+  </div>
+</header>
+<main id="main">
+  <form id="login" hidden>
+    <h1 data-t="login"></h1>
+    <p data-t="loginHelp"></p>
+    <label><span data-t="key"></span><input id="key" type="password" autocomplete="off" spellcheck="false"></label>
+    <button type="submit" class="strong" data-t="open"></button>
+  </form>
+  <div id="page" hidden>
+    <section aria-labelledby="h-holds">
+      <h1 id="h-holds"><span data-t="holds"></span> <span class="count" id="n-holds"></span></h1>
+      <p class="note" id="mode"></p>
+      <div id="holds"></div>
+    </section>
+    <section aria-labelledby="h-alerts">
+      <h2 id="h-alerts"><span data-t="alerts"></span></h2>
+      <div class="filter" id="filter" role="group"></div>
+      <div id="alerts"></div>
+    </section>
+    <section aria-labelledby="h-allowed">
+      <h2 id="h-allowed"><span data-t="allowed"></span> <span class="count" id="n-allowed"></span></h2>
+      <p class="note" data-t="allowedHelp"></p>
+      <div id="allowed"></div>
+    </section>
+    <section aria-labelledby="h-log">
+      <h2 id="h-log" data-t="log"></h2>
+      <ol id="log"></ol>
+    </section>
+  </div>
+</main>
+<script src="app.js"></script>
+</body>
+</html>

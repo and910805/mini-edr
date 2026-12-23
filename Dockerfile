@@ -19,6 +19,8 @@ COPY --from=bpf /edr.bpf.o bpf/
 RUN test -z "$(gofmt -l .)" && go vet ./... && CGO_ENABLED=0 go test ./...
 ARG VERSION=dev TARGETARCH
 RUN CGO_ENABLED=0 GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w -X main.version=$VERSION" -o /out/mini-edr .
+# The folder of the console, which runs without root. A new volume takes over its owner.
+RUN mkdir /data
 # The licence texts of everything that ends up in the program.
 RUN mkdir /out/LICENSES && cp LICENSE /out/LICENSES/mini-edr.txt && cp LICENSES/* sigma/LICENSE.Detection.Rules.md /out/LICENSES/ \
  && cp "$(go env GOROOT)/LICENSE" /out/LICENSES/go.txt \
@@ -30,4 +32,5 @@ FROM scratch AS release
 COPY --from=build /out /
 
 FROM release
+COPY --from=build --chown=65532:65532 /data /data
 ENTRYPOINT ["/mini-edr"]

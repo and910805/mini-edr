@@ -2,7 +2,7 @@
 
 [中文](COVERAGE.md)｜**English**｜[Back to the README](README.en.md)
 
-What mini-edr sees of the 70 CVE labs in [cve-repro-2026](https://github.com/and910805/cve-repro-2026). Measured on 2026-12-23; `test/coverage.py` writes this page.
+What mini-edr sees of the 70 CVE labs in [cve-repro-2026](https://github.com/and910805/cve-repro-2026). Measured on 2026-12-23 with v0.1.0; `test/coverage.py` writes this page.
 
 ## Method
 

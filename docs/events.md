@@ -13,7 +13,7 @@ mini-edr 將每筆紀錄寫成一行 JSON，輸出到標準輸出；警告與錯
 | `ready` | 感測器開始監看 | 輸出 |
 | `exec` | 程式啟動 | |
 | `file` | 一般檔案以寫入模式開啟 | |
-| `rename` | 檔案改名，或建立 hard link | |
+| `rename` | 檔案或符號連結改名，或建立 hard link | |
 | `symlink` | 建立符號連結 | |
 | `read` | 憑證檔以讀取模式開啟 | |
 | `delete` | 刪除日誌或命令紀錄 | |
@@ -23,6 +23,7 @@ mini-edr 將每筆紀錄寫成一行 JSON，輸出到標準輸出；警告與錯
 | `crash` | 程序因 SIGSEGV 等訊號結束 | |
 | `connect` | 對 IP 位址呼叫 `connect()`，不論是否成功 | |
 | `alert` | 規則成立。包含觸發它的事件的所有欄位 | 輸出 |
+| `response` | 暫停、放行或終止程式，或記住、移除誤報。只在使用 `-state` 時出現 | 輸出 |
 | `stats` | 每分鐘、發現事件遺失時，以及結束時 | 輸出 |
 
 ## 共同欄位
@@ -45,6 +46,7 @@ mini-edr 將每筆紀錄寫成一行 JSON，輸出到標準輸出；警告與錯
 | `uid` | 使用者 ID，以主機的角度 |
 | `chain` | 同一容器內的啟動關係，由舊到新，最多 8 層，例如 `node > sh > id` |
 | `exe` | 程式的路徑。感測器啟動前就在執行的程序，只有程式名稱 |
+| `link` | 啟動時所用的名稱與程式的真實名稱不同時，所用的名稱，例如以 `/tmp/x` 啟動 `/bin/sh`；此時 `exe`（或 `script`）是真實路徑 |
 | `script` | 執行的是腳本時，腳本的路徑；此時 `exe` 是直譯器 |
 | `args` | 命令列參數，最多 2,048 位元組 |
 | `args_truncated` | 命令列超過上限，`args` 不完整 |
@@ -71,6 +73,7 @@ mini-edr 將每筆紀錄寫成一行 JSON，輸出到標準輸出；警告與錯
 
 | 欄位 | 說明 |
 |---|---|
+| `alert_id` | 告警編號。使用 `-state` 時，重新啟動後也不會重複；不使用時從 1 開始 |
 | `rule` | `EDR-001` 至 `EDR-029`，或 `sigma:<規則 ID>` |
 | `severity` | `critical`、`high`、`medium`、`low`、`informational` |
 | `reason` | 說明，或 Sigma 規則的標題 |
@@ -81,6 +84,20 @@ mini-edr 將每筆紀錄寫成一行 JSON，輸出到標準輸出；警告與錯
 ```json
 {"type":"alert","time":"2026-12-22T17:46:12.478351Z","host":"web1","rule":"EDR-003","severity":"high","reason":"node ran the discovery command id through a shell","attack":["T1033"],"container":"b729404ef2f2","container_id":"b729404ef2f2…","pid":3292,"process_id":"3292-55956389944763","ppid":3291,"parent_process_id":"3291-55956388561604","uid":0,"chain":"node > sh > id","exe":"/usr/bin/id","args":["id"],"cwd":"/app","parent_args":["/bin/sh","-c","id"]}
 ```
+
+## response
+
+見[處置與通知](respond.md)。
+
+| 欄位 | 說明 |
+|---|---|
+| `action` | `paused` 已暫停、`released` 已放行、`killed` 已終止、`ended` 自行結束、`resumed` 被其他程式恢復後再次暫停、`skipped` 沒有暫停（對象是服務本身，或已經結束）、`failed` 無法暫停、`allowed` 記住誤報、`forgotten` 移除誤報 |
+| `hold` | 暫停的編號 |
+| `alert_id` | 相關的告警 |
+| `scope` | `program` 或 `container` |
+| `by` | 觸發暫停的規則；由你決定時為 `user` |
+| `processes_held` | 暫停的程序數 |
+| `message` | 說明 |
 
 ## ready
 

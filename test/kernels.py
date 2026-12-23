@@ -6,7 +6,7 @@ Needs only Docker and Python 3: QEMU runs in a container and emulates the CPU, s
 works on x86-64 as well. The kernels are downloaded once (about 670 MB; 200 MB are kept in test/kernels/).
 Without names, every kernel is tested, those of distributions that offer cgroup v1 in both modes.
 Each virtual machine runs the attacks of test/cases.py in container-like cgroups, checks a service that
-was running before the sensor, and one outside any container with -host.
+was running before the sensor, one outside any container with -host, and pausing, releasing and ending programs.
 """
 import argparse, hashlib, json, shutil, subprocess, sys, time, urllib.request
 from concurrent.futures import ThreadPoolExecutor
@@ -130,7 +130,7 @@ def boot(job):
 
 
 def good(r):
-    return bool(r.get("started") and r["early"] and r["early_args"] and r["host"] and not r["relative"] and all(c["ok"] for c in r["cases"].values()) and r["stats"]["lost"] == 0)
+    return bool(r.get("started") and r["early"] and r["early_args"] and r["host"] and not r["relative"] and all(c["ok"] for c in r["cases"].values()) and all(r["pause"].values()) and r["stats"]["lost"] == 0)
 
 
 def main():
@@ -169,7 +169,7 @@ def main():
             for case, c in cases.items():
                 if not c["ok"]:
                     print(f"    {case}: worked {c['worked']}, missing {sorted(set(c['want']) - set(c['got']))} {c['out'].strip()[-200:]}")
-            print(f"    early {r['early_seen']} {r['early']} {r['early_args']}, host {r['host']}, relative {r['relative']}, lost {r['stats']['lost']}, {r['errors'].strip()[-600:]}")
+            print(f"    early {r['early_seen']} {r['early']} {r['early_args']}, host {r['host']}, pause {r['pause']}, relative {r['relative']}, lost {r['stats']['lost']}, {r['errors'].strip()[-600:]}")
     print("[PASS]" if ok else "[FAIL]")
     return 0 if ok else 1
 

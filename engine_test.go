@@ -4,8 +4,10 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/netip"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -154,10 +156,10 @@ func TestOutputOfEveryType(t *testing.T) {
 	} {
 		var b strings.Builder
 		o := NewOutput(&b, "h")
-		if err := o.event(p, tt.e, nil, true); err != nil || o.w.Flush() != nil || b.Len() > 0 {
+		if err := o.event(p, tt.e, nil, nil, true); err != nil || o.w.Flush() != nil || b.Len() > 0 {
 			t.Errorf("-alerts-only printed %q, %v", b.String(), err)
 		}
-		if err := o.event(p, tt.e, nil, false); err != nil || o.w.Flush() != nil {
+		if err := o.event(p, tt.e, nil, nil, false); err != nil || o.w.Flush() != nil {
 			t.Fatal(err)
 		}
 		for _, w := range strings.Fields(tt.want) {
@@ -353,8 +355,8 @@ func TestMoreEvents(t *testing.T) {
 		want   []string
 	}{
 		{"link to the password file", []Event{link(10, "/srv/up/x", "/etc/passwd")}, []string{"EDR-029 medium"}},
-		{"link to a system folder, by an installation", []Event{fork(12, 10), exec(12, 10, "/usr/bin/node", "node", "/usr/bin/npm", "i"), link(12, "/srv/x", "/etc")}, []string{"EDR-029 medium"}},
-		{"link of an installation", []Event{fork(12, 10), exec(12, 10, "/usr/bin/node", "node", "/usr/bin/npm", "i"), link(12, "/srv/node_modules/.bin/x", "/srv/node_modules/x/cli.js")}, nil},
+		{"link to a system folder, by an installation", []Event{fork(12, 10), exec(12, 10, "/usr/bin/node", "node", "/usr/bin/npm", "i"), link(12, "/srv/x", "/etc")}, []string{"EDR-022 low", "EDR-029 medium"}},
+		{"link of an installation", []Event{fork(12, 10), exec(12, 10, "/usr/bin/node", "node", "/usr/bin/npm", "i"), link(12, "/srv/node_modules/.bin/x", "/srv/node_modules/x/cli.js")}, []string{"EDR-022 low"}},
 		{"link in place of a login file", []Event{link(10, "/root/.ssh/authorized_keys", "/srv/x")}, []string{"EDR-004 high"}},
 		{"link in place of a program", []Event{link(10, "/usr/bin/ls", "/srv/x")}, []string{"EDR-004 high"}},
 		{"link in place of a setting", []Event{link(10, "/etc/ssh/sshd_config", "/srv/x")}, []string{"EDR-004 medium"}},
@@ -378,7 +380,7 @@ func TestMoreEvents(t *testing.T) {
 		{"log deleted by a program of the service", append(tool("rm", "x"), remove(12, "/var/log/nginx/access.log")), []string{"EDR-017 medium"}},
 		{"logrotate, not started by a service", []Event{exec(20, 1, "/usr/sbin/logrotate", "logrotate"), remove(20, "/var/log/syslog")}, nil},
 		{"setuid", append(tool("chmod", "u+s", "/srv/x"), Event{Type: evChmod, PID: 12, Path: "/srv/x", Mode: 0o4755}), []string{"EDR-018 high"}},
-		{"setuid by an installation", []Event{fork(12, 10), exec(12, 10, "/usr/bin/node", "node", "/usr/bin/npm", "i"), {Type: evChmod, PID: 12, Path: "/srv/x", Mode: 0o4755}}, nil},
+		{"setuid by an installation", []Event{fork(12, 10), exec(12, 10, "/usr/bin/node", "node", "/usr/bin/npm", "i"), {Type: evChmod, PID: 12, Path: "/srv/x", Mode: 0o4755}}, []string{"EDR-022 low"}},
 		{"memory of another process", []Event{{Type: evTrace, PID: 10, Target: 1}}, []string{"EDR-019 high"}},
 		{"debugger", append(tool("gdb", "-p", "1"), Event{Type: evTrace, PID: 12, Target: 1}), []string{"EDR-019 medium"}},
 		{"debugger of an operator", []Event{exec(20, 1, "/usr/bin/strace", "strace"), {Type: evTrace, PID: 20, Target: 10}}, nil},
@@ -423,10 +425,10 @@ func TestMoreEvents(t *testing.T) {
 		{"script in an open file, for a shell", append(tool("bash", "/proc/self/fd/4"), tool("python3", "/dev/fd/4")...), []string{"EDR-001 low", "EDR-015 medium", "EDR-015 medium"}},
 		{"program that calls itself ps", append([]Event{fork(12, 10), exec(12, 10, "/tmp/ps", "ps", "aux")}, read(12, "/proc/1/environ")), []string{"EDR-012 medium"}},
 		{"written script called npm", append(script("/srv/npm", "node", "/srv/npm", "i"), write(12, 9, "/usr/bin/ls")), []string{"EDR-006 medium", "EDR-004 high"}},
-		{"written program through the loader", []Event{write(10, 5, "/srv/p"), fork(12, 10), exec(12, 10, "/lib64/ld-linux-x86-64.so.2", "ld-linux-x86-64.so.2", "--library-path", "/x", "/srv/p", "y")}, []string{"EDR-006 high"}},
+		{"written program through the loader", []Event{write(10, 5, "/srv/p"), fork(12, 10), exec(12, 10, "/lib64/ld-linux-x86-64.so.2", "ld-linux-x86-64.so.2", "--library-path", "/x", "/srv/p", "y")}, []string{"EDR-015 low", "EDR-006 high"}},
 		{"npm start", []Event{fork(12, 10), exec(12, 10, "/usr/bin/node", "node", "/usr/bin/npm", "start"), fork(13, 12), exec(13, 12, "/bin/sh", "sh", "-c", "node s.js"),
 			fork(14, 13), exec(14, 13, "/usr/bin/node", "node", "s.js"), connect(14, "10.0.0.5:5432"), fork(15, 14), exec(15, 14, "/bin/sh", "sh", "-c", "wget h"),
-			exec(15, 14, "/usr/bin/wget", "wget", "h"), connect(15, "203.0.113.5:80")}, []string{"EDR-001 low", "EDR-001 low", "EDR-008 medium"}},
+			exec(15, 14, "/usr/bin/wget", "wget", "h"), connect(15, "203.0.113.5:80")}, []string{"EDR-022 low", "EDR-001 low", "EDR-001 low", "EDR-008 medium"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			g := NewEngine(sigma, &Intel{})
@@ -466,7 +468,7 @@ func TestLongLines(t *testing.T) {
 	var b strings.Builder
 	o := NewOutput(&b, "h")
 	e := rename(17, 5, "/"+bad, "/"+bad)
-	if err := o.event(p, e, []Alert{{Rule: "EDR-004", Severity: "high", Reason: "x"}}, false); err != nil || o.w.Flush() != nil {
+	if err := o.event(p, e, []Alert{{Rule: "EDR-004", Severity: "high", Reason: "x"}}, []uint64{1}, false); err != nil || o.w.Flush() != nil {
 		t.Fatal(err)
 	}
 	for _, line := range strings.Split(strings.TrimSpace(b.String()), "\n") {
@@ -614,6 +616,36 @@ func TestSigmaLevels(t *testing.T) {
 	}
 }
 
+// The Sigma rules look at the folder of a program as well. A link there must not hide it, and its real name must not either.
+func TestSigmaNames(t *testing.T) {
+	sigma, _ := LoadSigma()
+	g := NewEngine(sigma, &Intel{})
+	g.Handle(exec(10, 1, "/usr/bin/node", "node", "s.js"))
+	start := func(pid, parent uint32, name, file string, args ...string) (titles []string) {
+		g.Handle(fork(pid, parent))
+		e := exec(pid, parent, name, args...)
+		e.Exe = file
+		_, alerts := g.Handle(e)
+		for _, a := range alerts {
+			if a.Author != "" {
+				titles = append(titles, a.Reason)
+			}
+		}
+		return titles
+	}
+	g.Handle(Event{Type: evSymlink, PID: 10, Path: "/tmp/x", From: "/usr/bin/sort", To: "/usr/bin/sort"})
+	if got, want := start(12, 10, "/tmp/x", "/usr/bin/sort", "x"), "Potentially Suspicious Execution From Tmp Folder"; !slices.Contains(got, want) {
+		t.Errorf("program started through a link in /tmp: %q, want %q", got, want)
+	}
+	if got, want := start(13, 12, "/bin/sh", "/usr/bin/dash", "sh", "-c", "ls"), "Shell Execution Of Process Located In Tmp Directory"; !slices.Contains(got, want) {
+		t.Errorf("shell started by it: %q, want %q", got, want)
+	}
+	g.Handle(Event{Type: evSymlink, PID: 10, Path: "/tmp/y", From: "/usr/bin/whoami", To: "/usr/bin/whoami"})
+	if got, want := start(14, 10, "/tmp/y", "/usr/bin/whoami", "y"), "Potentially Suspicious Execution From Tmp Folder"; !slices.Contains(got, want) || len(got) < 2 {
+		t.Errorf("whoami through a link in /tmp: %q, want %q and the rule about whoami", got, want)
+	}
+}
+
 // Containers can share a volume, and then they write the same files.
 func TestSharedVolume(t *testing.T) {
 	sigma, _ := LoadSigma()
@@ -650,5 +682,337 @@ func TestSharedVolume(t *testing.T) {
 	g.Handle(in(exec(30, 1, "/usr/bin/node", "node"), "c"))
 	if got := run(g, "/other/tool", 1); !slices.Equal(got, []string{"EDR-006 high"}) {
 		t.Errorf("the end of another container made the sensor forget a file: %q", got)
+	}
+}
+
+// A service cannot hide what it starts behind a link, a new name or the name of a package manager.
+func TestNames(t *testing.T) {
+	sigma, _ := LoadSigma()
+	link := func(file, to string) Event {
+		return Event{Type: evSymlink, PID: 10, Path: file, From: absolute(path.Dir(file), to), To: to}
+	}
+	kind := func(e Event, mode uint32) Event { e.Mode = mode; return e }
+	// a program that was started by one name, but is another file
+	run := func(pid uint32, ino uint64, name, file string, args ...string) []Event {
+		e := exec(pid, 10, name, args...)
+		e.ID, e.Exe, e.Cwd = FileID{1, ino}, file, "/srv"
+		return []Event{fork(pid, 10), e}
+	}
+	whoami := []Event{fork(13, 12), exec(13, 12, "/usr/bin/id", "id")}
+	page := write(12, 90, "/srv/x.php")
+	shell := []string{"EDR-001 low", "EDR-006 medium", "EDR-003 high"}
+	loaded := []string{"EDR-001 low", "EDR-015 low", "EDR-006 medium", "EDR-003 high"}
+	renamed := append([]string{"EDR-006 medium"}, shell...)
+	python := "/usr/local/bin/python3.13"
+	for _, tt := range []struct {
+		name   string
+		events []Event
+		want   []string
+		chain  string
+	}{
+		{"link", slices.Concat([]Event{link("/tmp/x", "/bin/sh")}, run(12, 5, "/tmp/x", "/usr/bin/dash", "x", "-c", "id"), whoami), shell, "node > dash > id"},
+		{"link that was made earlier", slices.Concat(run(12, 5, "/tmp/x", "/usr/bin/dash", "x", "-c", "id"), whoami), []string{"EDR-001 low", "EDR-003 high"}, "node > dash > id"},
+		{"link to busybox", slices.Concat([]Event{link("/tmp/x", "/bin/sh")}, run(12, 5, "/tmp/x", "/bin/busybox", "sh", "-c", "id"), whoami), shell, "node > sh > id"},
+		{"link in a folder of programs", slices.Concat([]Event{link("/usr/local/bin/x", "/bin/sh")}, run(12, 5, "/usr/local/bin/x", "/usr/bin/bash", "x", "-c", "id"), whoami),
+			append([]string{"EDR-004 high"}, shell...), "node > bash > id"},
+		{"link with the name of another program", slices.Concat([]Event{link("/usr/bin/ls", "/usr/bin/id")}, run(12, 5, "/usr/bin/ls", "/usr/bin/id", "ls")),
+			[]string{"EDR-004 high", "EDR-003 medium", "EDR-006 medium"}, "node > id"},
+		{"link to nc", slices.Concat([]Event{link("/tmp/x", "/bin/nc")}, run(12, 5, "/tmp/x", "/usr/bin/nc.openbsd", "x", "h", "1")), []string{"EDR-021 medium", "EDR-006 medium"}, "node > nc.openbsd"},
+		{"hard link", slices.Concat([]Event{rename(10, 5, "/usr/bin/dash", "/tmp/x")}, run(12, 5, "/tmp/x", "/tmp/x", "x", "-c", "id"), whoami), renamed, "node > dash > id"},
+		{"hard link to busybox", slices.Concat([]Event{rename(10, 5, "/bin/busybox", "/tmp/x")}, run(12, 5, "/tmp/x", "/tmp/x", "sh", "-c", "id"), whoami), renamed, "node > sh > id"},
+		{"renamed twice", slices.Concat([]Event{rename(10, 5, "/usr/bin/dash", "/tmp/x"), rename(10, 5, "/tmp/x", "/tmp/y")}, run(12, 5, "/tmp/y", "/tmp/y", "y", "-c", "id"), whoami), renamed, "node > dash > id"},
+		{"renamed, with another number afterwards", slices.Concat([]Event{rename(10, 5, "/usr/bin/dash", "/tmp/x")}, run(12, 6, "/tmp/x", "/tmp/x", "x", "-c", "id"), whoami), renamed, "node > dash > id"},
+		{"link that is renamed", slices.Concat([]Event{link("/tmp/a", "/bin/sh"), kind(rename(10, 7, "/tmp/a", "/tmp/x"), modeLink)}, run(12, 5, "/lib64/ld-linux-x86-64.so.2", "", "ld-linux-x86-64.so.2", "/tmp/x", "-c", "id"), whoami),
+			loaded, "node > sh > id"},
+		{"link through the loader", slices.Concat([]Event{link("/tmp/x", "/bin/busybox")}, run(12, 5, "/lib/ld-musl-x86_64.so.1", "", "ld", "--argv0", "sh", "/tmp/x", "-c", "id"), whoami), loaded, "node > sh > id"},
+		{"link to the loader", slices.Concat([]Event{link("/tmp/l", "/lib/ld-musl-x86_64.so.1")}, run(12, 5, "/tmp/l", "/lib/ld-musl-x86_64.so.1", "l", "/bin/sh", "-c", "id"), whoami), []string{"EDR-001 low", "EDR-015 low", "EDR-003 high"}, "node > sh > id"},
+		{"a refused rename does not hide a link", slices.Concat([]Event{link("/tmp/x", "/bin/sh"), rename(10, 8, "/usr/bin/ls", "/tmp/x")},
+			run(12, 5, "/lib64/ld-linux-x86-64.so.2", "", "ld-linux-x86-64.so.2", "/tmp/x", "-c", "id"), whoami), loaded, "node > sh > id"},
+		{"links that are exchanged", slices.Concat([]Event{link("/tmp/a", "/bin/sh"), link("/tmp/b", "/bin/ls"), kind(rename(10, 7, "/tmp/b", "/tmp/a"), modeLink), kind(rename(10, 8, "/tmp/a", "/tmp/b"), modeLink)},
+			run(12, 5, "/lib64/ld-linux-x86-64.so.2", "", "ld-linux-x86-64.so.2", "/tmp/b", "-c", "id"), whoami), loaded, "node > sh > id"},
+		{"folder that is a link", slices.Concat([]Event{link("/tmp/d", "/usr/bin")}, run(12, 5, "/tmp/d/dash", "/usr/bin/dash", "x", "-c", "id"), whoami), []string{"EDR-001 low", "EDR-003 high"}, "node > dash > id"},
+		{"open file through the loader", run(12, 5, "/lib64/ld-linux-x86-64.so.2", "", "ld-linux-x86-64.so.2", "/proc/self/fd/4", "-c", "id"), []string{"EDR-015 medium"}, "node > 4"},
+		{"links in a circle", slices.Concat([]Event{link("/tmp/a", "/tmp/b"), link("/tmp/b", "/tmp/a")}, run(12, 5, "/tmp/a", "", "a")), nil, "node > a"},
+		{"another file with an old number", slices.Concat([]Event{rename(10, 5, "/usr/bin/dash", "/tmp/x"), write(10, 5, "/srv/new")}, run(12, 5, "/srv/new", "/srv/new", "new")), []string{"EDR-006 medium", "EDR-006 high"}, "node > new"},
+
+		{"script through a link", slices.Concat([]Event{write(10, 5, "/srv/a"), link("/tmp/z", "/srv/a")}, run(12, 6, "/bin/sh", "/bin/sh", "sh", "/tmp/z")), []string{"EDR-001 low", "EDR-006 medium"}, "node > sh"},
+		{"script through a folder", slices.Concat([]Event{write(10, 5, "/srv/a"), link("/tmp/z", "/srv")}, run(12, 6, "/bin/sh", "/bin/sh", "sh", "/tmp/z/a")), []string{"EDR-001 low", "EDR-006 medium"}, "node > sh"},
+		{"script in a renamed folder", slices.Concat([]Event{write(10, 5, "/srv/a/run"), kind(rename(10, 7, "/srv/a", "/srv/b"), modeFolder)}, run(12, 6, "/bin/sh", "/bin/sh", "sh", "/srv/b/run")), []string{"EDR-001 low", "EDR-006 medium"}, "node > sh"},
+		{"folder for Python", slices.Concat([]Event{write(10, 5, "/srv/a/__main__.py")}, run(12, 6, python, python, "python3", "/srv/a")), []string{"EDR-005 medium", "EDR-006 medium"}, "node > python3.13"},
+		{"module for Python", slices.Concat([]Event{write(10, 5, "/srv/a/b.py")}, run(12, 6, python, python, "python3", "-Bm", "a.b")), []string{"EDR-005 medium", "EDR-006 medium"}, "node > python3.13"},
+
+		{"npm is a link to a shell", slices.Concat([]Event{link("/tmp/npm", "/bin/sh")}, run(12, 5, "/tmp/npm", "/usr/bin/dash", "npm", "-c", "id", "i"), []Event{page}), []string{"EDR-001 low", "EDR-006 medium", "EDR-005 medium"}, "node > dash"},
+		{"npm is a link to an interpreter", slices.Concat([]Event{link("/tmp/npm", python)}, run(12, 5, "/tmp/npm", python, "npm", "/srv/s.py", "i"), []Event{page}), []string{"EDR-006 medium", "EDR-005 medium"}, "node > python3.13"},
+		{"npm is a link to a script", slices.Concat([]Event{link("/tmp/npm", "/usr/lib/python3.13/timeit.py")}, run(12, 5, python, python, "python3", "/tmp/npm", "i"), []Event{page}), []string{"EDR-005 medium"}, "node > python3.13"},
+		{"npm is a renamed script", slices.Concat([]Event{rename(10, 5, "/usr/lib/python3.13/timeit.py", "/tmp/npm")}, run(12, 6, python, python, "python3", "/tmp/npm", "i"), []Event{page}), []string{"EDR-005 medium"}, "node > python3.13"},
+		{"npm is a folder", slices.Concat([]Event{write(10, 5, "/srv/npm/__main__.py")}, run(12, 6, python, python, "python3", "/srv/npm", "i"), []Event{page}), []string{"EDR-005 medium", "EDR-006 medium", "EDR-005 medium"}, "node > python3.13"},
+		{"pip is a written module", slices.Concat([]Event{write(10, 5, "/srv/pip.py")}, run(12, 6, python, python, "python3", "-m", "pip", "install"), []Event{page}), []string{"EDR-005 medium", "EDR-006 medium", "EDR-005 medium"}, "node > python3.13"},
+		{"ansible-playbook is a written script", slices.Concat([]Event{write(10, 5, "/srv/ansible-playbook")}, run(12, 6, python, python, "python3", "/srv/ansible-playbook"), []Event{fork(13, 12), exec(13, 12, "/bin/sh", "sh", "-c", "x")}),
+			[]string{"EDR-006 medium", "EDR-001 low"}, "node > python3.13 > sh"},
+		{"code of npm", slices.Concat(run(12, 6, python, python, "python3", "-c", "x #/npm", "i"), []Event{page}), []string{"EDR-005 medium"}, "node > python3.13"},
+
+		// Found by a review: other ways to write a path, and events that are only half the truth.
+		{"written script by another path", slices.Concat([]Event{write(10, 5, "/srv/a")}, run(12, 6, "/bin/sh", "/bin/sh", "sh", "/proc/self/root/srv/a")), []string{"EDR-001 low", "EDR-006 medium"}, "node > sh"},
+		{"written script behind a link and ..", slices.Concat([]Event{write(10, 5, "/srv/w/a"), link("/tmp/l", "/srv/w/sub")}, run(12, 6, "/bin/sh", "/bin/sh", "sh", "/tmp/l/../a")), []string{"EDR-001 low", "EDR-006 medium"}, "node > sh"},
+		{"written program by another path", slices.Concat([]Event{write(10, 5, "/srv/a")}, run(12, 6, "/proc/self/root/srv/a", "/bin/sh", "/bin/sh", "/proc/self/root/srv/a")), []string{"EDR-001 low", "EDR-006 high"}, "node > sh"},
+		{"folder that was a link", slices.Concat([]Event{link("/srv/d", "/usr/lib"), write(10, 5, "/srv/d/a")}, run(12, 6, "/bin/sh", "/bin/sh", "sh", "/srv/d/a")), []string{"EDR-001 low", "EDR-006 medium"}, "node > sh"},
+		{"written after the folder was renamed", slices.Concat([]Event{kind(rename(10, 7, "/srv/tmp-1", "/srv/x"), modeFolder), write(10, 5, "/srv/x/a")}, run(12, 6, "/bin/sh", "/bin/sh", "sh", "/srv/x/a")), []string{"EDR-001 low", "EDR-006 medium"}, "node > sh"},
+		{"folder renamed there, back and there", slices.Concat([]Event{write(10, 5, "/srv/a/x"), kind(rename(10, 7, "/srv/a", "/srv/b"), modeFolder), kind(rename(10, 7, "/srv/b", "/srv/a"), modeFolder), kind(rename(10, 7, "/srv/a", "/srv/b"), modeFolder)},
+			run(12, 6, "/bin/sh", "/bin/sh", "sh", "/srv/b/x")), []string{"EDR-001 low", "EDR-006 medium"}, "node > sh"},
+		{"folder with the number of a written file", slices.Concat([]Event{write(10, 7, "/srv/a"), write(10, 5, "/srv/a/x"), kind(rename(10, 7, "/srv/a", "/srv/b"), modeFolder)}, run(12, 6, "/bin/sh", "/bin/sh", "sh", "/srv/b/x")), []string{"EDR-001 low", "EDR-006 medium"}, "node > sh"},
+		{"refused rename onto a written file", slices.Concat([]Event{write(10, 5, "/srv/a"), kind(rename(10, 7, "/srv/q", "/srv/a"), modeFolder), rename(10, 8, "/srv/other", "/srv/a")}, run(12, 6, "/bin/sh", "/bin/sh", "sh", "/srv/a")), []string{"EDR-001 low", "EDR-006 medium"}, "node > sh"},
+		{"refused rename onto the folder of programs", slices.Concat([]Event{link("/tmp/l", "/srv"), kind(rename(10, 7, "/tmp/l", "/usr/bin"), modeLink), kind(rename(10, 7, "/tmp/q", "/usr/bin"), modeFolder)}, run(12, 5, "/bin/sh", "/usr/bin/dash", "sh", "-c", "id"), whoami),
+			[]string{"EDR-001 low", "EDR-003 high"}, "node > sh > id"},
+		{"written after it was started", slices.Concat(run(12, 6, python, python, "python3", "/srv/s", "x"), []Event{write(10, 5, "/srv/s")}), []string{"EDR-006 medium"}, "node > python3.13"},
+		{"npm is written after it was started", slices.Concat(run(12, 6, python, python, "python3", "/srv/npm", "i"), []Event{write(10, 5, "/srv/npm"), page}), []string{"EDR-022 low", "EDR-006 medium", "EDR-005 medium"}, "node > python3.13"},
+		{"npm is changed", slices.Concat([]Event{write(10, 5, "/usr/lib/node_modules/npm/lib/cli.js")}, run(12, 6, "/usr/bin/node", "/usr/bin/node", "node", "/usr/bin/npm", "i"), []Event{page}), []string{"EDR-004 high", "EDR-005 medium"}, "node > node"},
+		{"log and settings of npm", slices.Concat([]Event{write(10, 25, "/srv/npm.log"), write(10, 26, "/srv/package.json")}, run(12, 6, "/usr/bin/node", "/usr/bin/node", "node", "/usr/bin/npm", "i"), []Event{page}), []string{"EDR-022 low"}, "node > node"},
+		{"npm through the loader with other code", slices.Concat(run(12, 5, "/lib/ld-musl-x86_64.so.1", "/lib/ld-musl-x86_64.so.1", "ld", "--preload", "/srv/data", "/usr/bin/python3", "-m", "pip", "install", "x"), []Event{page}), []string{"EDR-015 low", "EDR-005 medium"}, "node > python3"},
+		{"module next to pip", slices.Concat([]Event{write(10, 5, "/srv/logging.py"), fork(12, 10), at(run(12, 6, python, python, "python3", "-m", "pip", "install", "x")[1], "/srv")}, []Event{page}), []string{"EDR-005 medium", "EDR-005 medium"}, "node > python3.13"},
+		{"link to a module", append([]Event{link("/srv/logging.py", "/srv/data")}, run(12, 5, "/bin/true", "/bin/true", "true")...), []string{"EDR-005 medium"}, "node > true"},
+		{"link to a library", append([]Event{link("/srv/libx.so", "libx.so.1")}, run(12, 5, "/bin/true", "/bin/true", "true")...), nil, "node > true"},
+		{"shell in an open folder through the loader", run(12, 5, "/lib/ld-musl-x86_64.so.1", "/lib/ld-musl-x86_64.so.1", "ld", "/proc/self/fd/3/x", "-c", "id"), []string{"EDR-015 medium"}, "node > x"},
+		{"script in an open folder", run(12, 6, python, python, "python3", "/proc/self/fd/3/x"), []string{"EDR-015 medium"}, "node > python3.13"},
+		{"link, then another file with that name in a new folder", slices.Concat([]Event{link("/srv/d/x", "/bin/sh"), {Type: evRename, Mode: modeFolder, PID: 10, From: "/srv/d", Path: "/srv/e"}, {Type: evFile, PID: 10, ID: FileID{1, 7}, Path: "/srv/d/x", Created: true}},
+			run(12, 5, "/lib/ld-musl-x86_64.so.1", "/lib/ld-musl-x86_64.so.1", "ld", "/srv/e/x", "-c", "id"), whoami), loaded, "node > sh > id"},
+		{"package.json was changed", slices.Concat([]Event{fork(11, 10), exec(11, 10, "/usr/bin/node", "node", "/usr/bin/npm", "version", "2"), write(11, 5, "/work/package.json")}, []Event{fork(12, 10), at(run(12, 6, "/usr/bin/node", "/usr/bin/node", "node", ".")[1], "/work")}), []string{"EDR-006 low"}, "node > node"},
+		{"data with the name of the script", slices.Concat([]Event{write(10, 5, "/work/server.json")}, []Event{fork(12, 10), at(run(12, 6, "/usr/bin/node", "/usr/bin/node", "node", "server")[1], "/work")}), nil, "node > node"},
+		{"busybox as the first argument of Python", slices.Concat(run(12, 6, python, python, "busybox", "-cCODE", "npm", "i"), []Event{page}), []string{"EDR-005 medium"}, "node > python3.13"},
+		{"npm in a folder that is not known", slices.Concat([]Event{fork(12, 10), at(run(12, 6, python, python, "python3", "npm", "i")[1], "")}, []Event{page}), []string{"EDR-005 medium"}, "node > python3.13"},
+		{"npm in memory", slices.Concat(run(12, 6, python, python, "python3", "/proc/self/fd/3/npm", "i"), []Event{page}), []string{"EDR-015 medium", "EDR-005 medium"}, "node > python3.13"},
+		{"npm starts npm", slices.Concat(run(12, 6, "/usr/bin/node", "/usr/bin/node", "node", "/usr/bin/npm", "ls"), []Event{fork(13, 12), exec(13, 12, "/usr/bin/node", "node", "/usr/bin/npm", "i")}), []string{"EDR-022 low"}, "node > node > node"},
+		{"loader with another first argument", slices.Concat(run(12, 5, "/lib/ld-musl-x86_64.so.1", "/lib/ld-musl-x86_64.so.1", "ld", "--argv0", "ls", "--argv0=sh", "/bin/busybox", "-c", "id"), whoami), []string{"EDR-001 low", "EDR-015 low", "EDR-003 high"}, "node > sh > id"},
+		{"loader with a program whose name begins with a dash", slices.Concat([]Event{link("/srv/-x", "/bin/sh")}, run(12, 5, "/lib/ld-musl-x86_64.so.1", "/lib/ld-musl-x86_64.so.1", "ld", "-x", "-c", "id"), whoami), loaded, "node > sh > id"},
+		{"loader that only shows the libraries", run(12, 5, "/lib/ld-musl-x86_64.so.1", "/lib/ld-musl-x86_64.so.1", "ld", "--list", "/bin/sh"), nil, "node > ld-musl-x86_64.so.1"},
+		{"hard link to a path that is too long", slices.Concat([]Event{rename(10, 5, "/usr/bin/dash", "")}, run(12, 5, "/srv/x", "/srv/x", "x", "-c", "id"), whoami), renamed, "node > dash > id"},
+		{"link that is not a shell any more", slices.Concat([]Event{link("/srv/t", "/bin/sh"), rename(10, 8, "/srv/new", "/srv/t")}, run(12, 8, "/srv/t", "/srv/t", "t")), nil, "node > t"},
+		{"tool behind a link that says so", slices.Concat([]Event{link("/srv/nmap", "/opt/n/nmap-7.95")}, run(12, 5, "/srv/nmap", "/opt/n/nmap-7.95", "nmap", "h")), []string{"EDR-021 medium"}, "node > nmap-7.95"},
+		{"harmless program behind a link", slices.Concat([]Event{link("/srv/gtar", "/usr/bin/tar")}, run(12, 5, "/srv/gtar", "/usr/bin/tar", "gtar", "x")), []string{"EDR-006 low"}, "node > tar"},
+
+		// Normal programs.
+		{"npm", slices.Concat(run(12, 6, "/usr/bin/node", "/usr/bin/node", "node", "/usr/bin/npm", "i"), []Event{page}), []string{"EDR-022 low"}, "node > node"},
+		{"npm installs pnpm, and links it", slices.Concat([]Event{link("/usr/local/bin/pnpm", "/usr/local/lib/node_modules/corepack/dist/pnpm.js")}, run(12, 6, "/usr/bin/node", "/usr/bin/node", "node", "/usr/local/bin/pnpm", "i"), []Event{page}),
+			[]string{"EDR-004 high", "EDR-022 low"}, "node > node"},
+		{"npm run build installs", slices.Concat(run(12, 6, "/usr/bin/node", "/usr/bin/node", "node", "/usr/bin/npm", "run", "b"), []Event{fork(13, 12), exec(13, 12, "/bin/sh", "sh", "-c", "npm i"), exec(13, 12, "/usr/bin/node", "node", "/usr/bin/npm", "i")}), []string{"EDR-022 low", "EDR-001 low"}, "node > node > sh > node"},
+		{"virtual environment", slices.Concat([]Event{link("/srv/v/bin/python", python)}, run(12, 5, "/srv/v/bin/python", python, "/srv/v/bin/python", "s.py")), nil, "node > python"},
+		{"system link", run(12, 5, "/usr/bin/awk", "/usr/bin/mawk", "awk", "1"), nil, "node > awk"},
+		{"system link to a program that also has a hard link", slices.Concat([]Event{rename(10, 5, "/usr/bin/mawk", "/tmp/x")}, run(12, 5, "/usr/bin/awk", "/usr/bin/mawk", "awk", "1")), nil, "node > awk"},
+		{"system link to a program with many names", run(12, 5, "/sbin/reboot", "/usr/bin/systemctl", "reboot"), []string{"EDR-022 high"}, "node > reboot"},
+		{"release swap, then the old one", slices.Concat([]Event{write(10, 5, "/srv/new/run"), kind(rename(10, 7, "/srv/app", "/srv/old"), modeFolder), kind(rename(10, 8, "/srv/new", "/srv/app"), modeFolder)},
+			run(12, 6, "/bin/sh", "/bin/sh", "sh", "/srv/old/run")), []string{"EDR-001 low"}, "node > sh"},
+		{"link with the number of a deleted file", slices.Concat([]Event{write(10, 5, "/srv/pkg.tgz"), link("/srv/cur.tmp", "/usr/bin/tar"), kind(rename(10, 5, "/srv/cur.tmp", "/srv/tar"), modeLink)},
+			run(12, 6, "/srv/tar", "/usr/bin/tar", "/srv/tar", "x")), nil, "node > tar"},
+		{"unknown link in the home folder", slices.Concat([]Event{kind(rename(10, 5, "/root/current", "/root/previous"), modeLink)}, run(12, 6, "/bin/true", "/bin/true", "true")), nil, "node > true"},
+		{"script for env in coreutils", run(12, 6, "/usr/bin/coreutils", "/usr/bin/coreutils", "/usr/bin/coreutils", "--coreutils-prog-shebang=env", "/usr/bin/env", "bash", "/srv/x"), nil, "node > env"},
+		{"tool of Redis", slices.Concat([]Event{fork(12, 10)}, []Event{func() Event {
+			e := at(exec(12, 10, "/usr/bin/redis-check-rdb", "redis-check-rdb", "dump.rdb"), "/data")
+			e.Exe = "/usr/bin/redis-server"
+			return e
+		}()}), nil, "node > redis-check-rdb"},
+		{"current release", slices.Concat([]Event{link("/srv/current", "/srv/releases/7")}, run(12, 5, "/srv/current/tool", "/srv/releases/7/tool", "tool")), nil, "node > tool"},
+		{"link to a program that no rule looks for", slices.Concat([]Event{link("/tmp/x", "/usr/bin/sort")}, run(12, 5, "/tmp/x", "/usr/bin/sort", "x")), []string{"EDR-006 low"}, "node > sort"},
+		{"such a program with the name of a database", slices.Concat([]Event{link("/tmp/a/mysqld", "/usr/bin/sort")}, run(12, 5, "/tmp/a/mysqld", "/usr/bin/sort", "mysqld")), []string{"EDR-006 medium"}, "node > sort"},
+		{"and starts something", slices.Concat([]Event{link("/tmp/a/mysqld", "/usr/bin/sort")}, run(12, 5, "/tmp/a/mysqld", "/usr/bin/sort", "mysqld"), []Event{fork(13, 12), exec(13, 12, "/bin/ls", "ls")}),
+			[]string{"EDR-006 medium", "EDR-026 medium"}, "node > sort > ls"},
+		{"program of the application by another name", run(12, 5, "/srv/bin/tool", "/srv/lib/tool-1.2", "tool"), nil, "node > tool"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			g := NewEngine(sigma, &Intel{})
+			g.Handle(exec(10, 1, "/usr/bin/node", "node", "s.js"))
+			var got []string
+			var last *Proc
+			for _, e := range tt.events {
+				p, a := g.Handle(e)
+				if got = append(got, own(a)...); e.Type == evExec {
+					last = p
+				}
+			}
+			if !slices.Equal(got, tt.want) || last.Chain() != tt.chain {
+				t.Errorf("got %q %s, want %q %s", got, last.Chain(), tt.want, tt.chain)
+			}
+		})
+	}
+}
+
+// The names of one container take a limited amount of memory, and do not push out those of another.
+func TestNamesAreForgotten(t *testing.T) {
+	sigma, _ := LoadSigma()
+	g := NewEngine(sigma, &Intel{})
+	a, b := strings.Repeat("a", 12), strings.Repeat("b", 12)
+	g.Handle(in(exec(10, 1, "/usr/bin/node", "node", "s.js"), "a"))
+	g.Handle(in(exec(20, 1, "/usr/bin/node", "node", "s.js"), "b"))
+	g.Handle(Event{Type: evSymlink, PID: 20, Path: "/tmp/x", To: "/bin/sh"})
+	g.Handle(rename(10, 5, "/usr/bin/dash", "/srv/x"))
+	n := g.tree.names
+	check := func(what string) {
+		t.Helper()
+		bytes := 0
+		for name, c := range n.of {
+			sum := 0
+			for file, x := range c.links {
+				sum += x.size(file)
+			}
+			for file, x := range c.files {
+				sum += x.size(file)
+			}
+			for file, sources := range c.folders {
+				for _, x := range sources {
+					sum += x.size(file)
+				}
+			}
+			for _, x := range c.first {
+				sum += len(x) + 100
+			}
+			if bytes += sum; sum != c.bytes || sum > maxNameBytes+maxWritten*110 || len(c.order) > maxWritten || len(c.links)+len(c.files) > len(c.order) || len(c.first) > maxWritten {
+				t.Errorf("%s, %s: %d names, %d and %d bytes, %d links, %d files, %d numbers", what, name, len(c.order), c.bytes, sum, len(c.links), len(c.files), len(c.first))
+			}
+		}
+		if bytes != n.bytes || bytes > maxAllBytes {
+			t.Errorf("%s: %d and %d bytes", what, bytes, n.bytes)
+		}
+	}
+	for i := range uint64(maxWritten + 50) {
+		g.Handle(Event{Type: evSymlink, PID: 10, Path: fmt.Sprint("/srv/", i), To: "/x"})
+		g.Handle(Event{Type: evRename, Mode: modeFolder, PID: 10, From: fmt.Sprint("/srv/a", i), Path: "/srv/b"})
+	}
+	check("many names")
+	if n.in(a).original(FileID{1, 5}, "") != "/usr/bin/dash" {
+		t.Error("links pushed out the first name of a program")
+	}
+	for i := range maxWritten {
+		g.Handle(Event{Type: evSymlink, PID: 10, Path: fmt.Sprint("/srv/", i, strings.Repeat("x", 1000)), To: strings.Repeat("y", 1000)})
+	}
+	check("long names")
+	for round := range 5 { // the same links, with other targets
+		for i := range maxWritten {
+			g.Handle(Event{Type: evSymlink, PID: 10, Path: fmt.Sprint("/srv/", i), To: fmt.Sprint(round, strings.Repeat("y", 1000))})
+		}
+		check("changed links")
+	}
+	for i := range uint64(maxWritten + 50) {
+		g.Handle(rename(10, 100+i, "/usr/bin/dash", fmt.Sprint("/srv/z", i)))
+		if i%3 == 0 {
+			g.Handle(write(10, 100+i, fmt.Sprint("/srv/z", i)))
+		}
+	}
+	check("numbers")
+	if name, _, _ := n.in(b).program("/", "/tmp/x"); name != "/bin/sh" {
+		t.Error("one container pushed out the names of another:", name)
+	}
+	g.Handle(Event{Type: evExit, PID: 10})
+	g.Handle(in(exec(30, 1, "/bin/sh", "sh"), "c"))
+	if check("after the end"); len(n.of) != 1 || g.count[a] != 0 {
+		t.Errorf("not forgotten: %d, %v", len(n.of), g.count)
+	}
+}
+
+// Paths are followed like in the kernel, and an attacker cannot make that expensive.
+func TestPlaces(t *testing.T) {
+	n := NewNames()
+	c := n.open("")
+	folder := func(from, to string, time uint64) { n.moved("", Event{Mode: modeFolder, From: from, Path: to}, time) }
+	for _, l := range [][2]string{{"/srv/current", "releases/2"}, {"/tmp/up", "/srv/releases"}, {"/srv/a", "/srv/b"}, {"/srv/b", "a"}, {"/usr/bin/sh", "/bin/ls"}, {"/old/in", "../x"}} {
+		n.linked("", Event{Path: l[0], To: l[1]})
+	}
+	folder("/srv/tmp-1", "/srv/app", 5)
+	folder("/old", "/new", 7)
+	folder("/srv/app", "/srv/bad", 9)
+	n.moved("", Event{Mode: modeLink, From: "/srv/current", Path: "/moved"}, 0)
+	for _, tt := range []struct {
+		file, first string
+		all         []place
+		unclear     bool
+	}{
+		{"/bin/sh", "/bin/sh", nil, false},
+		{"/usr/bin/sh", "/usr/bin/sh", nil, false},
+		{"x//y/./z", "/work/x/y/z", nil, false},
+		{"/srv/current/run", "/srv/releases/2/run", []place{{"/srv/releases/2/run", math.MaxUint64}, {"/srv/current/run", math.MaxUint64}}, false},
+		{"/tmp/up/../x", "/srv/x", []place{{"/srv/x", math.MaxUint64}, {"/tmp/x", math.MaxUint64}}, false},
+		{"/moved/x", "/releases/2/x", nil, false}, // a relative link counts from where it is now
+		{"/srv/app/x", "/srv/app/x", []place{{"/srv/app/x", math.MaxUint64}, {"/srv/tmp-1/x", 5}}, false},
+		{"/srv/bad/x", "/srv/bad/x", []place{{"/srv/bad/x", math.MaxUint64}, {"/srv/app/x", 9}, {"/srv/tmp-1/x", 5}}, false},
+		{"/new/in/y", "/x/y", nil, false}, // the link was made before the folder was renamed
+		{"/srv/a/x", "", nil, true},
+		{"/dev/fd/../cwd/x", "/work/x", nil, false},
+		{"/dev/fd/4", "/proc/self/fd/4", nil, false},
+		{"/dev/fd/4/x", "", nil, true},
+		{"/proc/self/fd/4/../x", "", nil, true},
+		{"/proc/thread-self/../../cwd/x", "/work/x", nil, false},
+		{"/proc/self/root/srv/x", "/srv/x", nil, false},
+		{"/proc/12/task/13/root/../srv/x", "/srv/x", nil, false},
+		{"/proc/self/cwd/x", "/work/x", nil, false},
+		{"/proc/12/cwd/x", "", nil, true},
+		{"/var/run/x", "/run/x", nil, false},
+		{"/proc/self/fd/4", "/proc/self/fd/4", nil, false},
+		{strings.Repeat("/a", maxLookups+1), "", nil, true},
+	} {
+		got := c.places("/work", tt.file)
+		if got.unclear != tt.unclear || tt.first != "" && got.found[0].path != tt.first || tt.all != nil && !slices.Equal(got.found, tt.all) {
+			t.Errorf("%.60s: %.300v", tt.file, got)
+		}
+	}
+	if got := c.places("", "x"); !got.unclear || got.found[0].path != "x" {
+		t.Errorf("unknown folder: %v", got)
+	}
+
+	c = n.open("worst")
+	long := strings.Repeat("/a", 45) + strings.Repeat("/"+strings.Repeat("b", 200), 4)
+	for i := range 39 {
+		n.linked("worst", Event{Path: fmt.Sprint("/x", i), To: fmt.Sprint("/x", i+1) + long})
+	}
+	for i := range 20000 {
+		n.moved("worst", Event{Mode: modeFolder, From: fmt.Sprint("/y", i), Path: "/x39"}, 1)
+		n.moved("worst", Event{Mode: modeFolder, From: fmt.Sprint("/w", i), Path: fmt.Sprint("/w", i+1)}, uint64(i))
+	}
+	for _, file := range []string{"/x0" + long, strings.Repeat("/x39/..", 390) + "/x", strings.Repeat("/w20000/..", 390) + "/x"} {
+		start := time.Now()
+		for range 100 {
+			c.places("/", file)
+		}
+		if d := time.Since(start) / 100; d > 5*time.Millisecond {
+			t.Errorf("%.20s took %s", file, d)
+		} else {
+			t.Logf("%.20s took %s", file, d)
+		}
+	}
+	if got := c.places("/", "/x39/run").found; len(got) != maxSources+1 || got[1].path != "/y19999/run" {
+		t.Errorf("many names of one folder: %d, %v", len(got), got[1])
+	}
+}
+
+// A link that was changed often, or that the kernel refused to change, cannot give a script the trust of a package manager.
+func TestChangedLinks(t *testing.T) {
+	for _, changes := range []int{0, 1, 3, 6, 50} {
+		n := NewTree()
+		n.Apply(in(exec(10, 1, "/usr/bin/node", "node", "s.js"), "a"))
+		c := strings.Repeat("a", 12)
+		n.names.linked(c, Event{Path: "/srv/app", To: "/srv/data"})
+		for i := range changes {
+			n.names.linked(c, Event{Path: fmt.Sprint("/srv/l", i), To: "/usr/bin/pip"})
+			n.names.moved(c, Event{Mode: modeLink, From: fmt.Sprint("/srv/l", i), Path: "/srv/app"}, 1)
+		}
+		n.Apply(fork(11, 10))
+		if p := n.Apply(in(exec(11, 10, "/usr/bin/python3", "python3", "/srv/app", "install", "x"), "a")); p.Installer {
+			t.Errorf("%d changes: trusted", changes)
+		}
+	}
+	n := NewNames()
+	for i := range 6 {
+		n.linked("", Event{Path: "/x", To: fmt.Sprint("/y", i)})
+	}
+	if got := n.in("").places("/", "/x"); !got.unclear || got.hidden || len(got.found) != 6 {
+		t.Errorf("many targets: %v", got)
+	}
+}
+
+func TestFakes(t *testing.T) {
+	for file, want := range map[string]string{
+		"/srv/npm": "npm", "/srv/npm-cli.js": "npm", "/srv/pip3.13": "pip", "/srv/npm/index.js": "npm", "/x/pip/__pycache__/__main__.cpython-313.pyc": "pip", "/srv/pip.pyc": "pip",
+		"/x/pip-24.0.dist-info/RECORD": "", "/srv/npm.log": "", "/srv/yarn.lock": "", "/root/.config/pip/pip.conf": "", "/srv/composer.json": "", "/srv/composer.phar": "composer", "/srv/dist/bundle.js": "",
+		"/x/pip/_internal/cli/main.py": "pip", "/x/pip/data.txt": "", "/srv/yarn-1.22.22.js": "yarn", "/srv/bun": "bun", "/srv/venv.py": "venv", "/srv/venv/__main__.py": "venv", "/srv/venv/lib/x.py": "", "/srv/npmrc": "", "/srv/my-npm": "", "/srv/x.npm": "", "": "",
+	} {
+		if got := strings.Join(fakes(file), " "); got != want {
+			t.Errorf("%s: %q, want %q", file, got, want)
+		}
 	}
 }
