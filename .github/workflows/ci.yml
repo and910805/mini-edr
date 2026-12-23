@@ -22,7 +22,7 @@ jobs:
       - run: docker build -t mini-edr . # gofmt, go vet and all unit tests run inside
       - name: Unit tests with the race detector, and known vulnerabilities
         run: |
-          go=$(sed -n '1s/^FROM golang:\([0-9.]*\)-.*/\1/p' Dockerfile)
+          go=$(sed -n '1s/^FROM .*golang:\([0-9.]*\)-.*/\1/p' Dockerfile)
           docker run --rm -v "$PWD:/src" -w /src "golang:$go" sh -c '
             go test -race ./... && go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...'
 

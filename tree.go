@@ -181,6 +181,9 @@ func (t *Tree) Seed(events []Event) {
 		}
 		done[p] = true
 		visit(p.parent)
+		if p.ContainerID == "" && p.parent != nil { // as in Apply. It can also be in a cgroup far below that of its container
+			p.ContainerID, p.Container = p.parent.ContainerID, p.parent.Container
+		}
 		t.inherit(p, p.parent)
 	}
 	for _, e := range events {

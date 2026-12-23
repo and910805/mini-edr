@@ -4,3 +4,5 @@ test/coverage/
 test/attack-tools/
 test/old/
 __pycache__/
+
+test/kernels/

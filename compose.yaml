@@ -15,6 +15,7 @@ services:
     cap_drop: [ALL]
     cap_add: [BPF, PERFMON] # load eBPF programs and attach them; not --privileged
     security_opt: ["no-new-privileges:true"]
+    ulimits: { memlock: -1 } # before Linux 5.11, the event buffer counts as locked memory
     logging:
       driver: json-file
       options: { max-size: 10m, max-file: "5" }

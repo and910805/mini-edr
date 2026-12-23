@@ -9,6 +9,8 @@ import collections, json, re, subprocess, sys, tempfile, time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from cases import CHROOT, FASTOPEN, FEXECVE, INTERPRETER, LINKS, LONG, MEMFD, MEMORY, SETUID, SNIFF, SWAP
+
 ROOT = Path(__file__).resolve().parent.parent
 LABS = Path(sys.argv[1] if len(sys.argv) > 1 else ROOT.parent / "cve-repro-2026").resolve()
 CYCLONE, PARSER = "cyclonedx-npm-cmdinj-lab", "binary-parser-lab"
@@ -137,42 +139,6 @@ file_get_contents("http://127.0.0.1:8000/", false, stream_context_create(["http"
 [ -e /srv/s.php ] && echo EXPLOITED"""
 REDIS = """redis-server --port 6379 --enable-protected-configs yes --logfile /dev/null & sleep 1; mkdir -p /etc/cron.d
 redis-cli config set dir /etc/cron.d; redis-cli config set dbfilename x; redis-cli save; [ -e /etc/cron.d/x ] && echo EXPLOITED"""
-MEMFD = """import os
-fd = os.memfd_create('x', 0)
-os.write(fd, open('/bin/busybox', 'rb').read())
-os.execve(f'/proc/self/fd/{fd}', ['echo', 'EXPLOITED'], {})"""
-# The same without a name for the kernel to report, and with one of 300 characters.
-FEXECVE = """import os, subprocess
-subprocess.run(['/bin/' + './' * 130 + 'sh', '-c', 'id; true'])
-if os.fork() == 0:
-    os.execve(os.open('/bin/busybox', os.O_RDONLY), ['sh', '-c', 'whoami; true'], {})
-os.wait(); print('EXPLOITED')"""
-SWAP = """import ctypes, os
-os.makedirs('/etc/cron.d'); open('/etc/cron.d/x', 'w').close(); os.unlink('/etc/cron.d/x')
-exec("import subprocess; subprocess.run(['touch', '/etc/cron.d/y'])")
-open('/srv/evil', 'w').write('x')
-assert ctypes.CDLL(None).syscall(316, -100, b'/etc/cron.d/y', -100, b'/srv/evil', 2) == 0  # renameat2, RENAME_EXCHANGE
-print('EXPLOITED' if open('/etc/cron.d/y').read() == 'x' else '')"""
-MEMORY = """import subprocess
-p = subprocess.Popen(['sleep', '9']); open(f'/proc/{p.pid}/mem', 'rb').close(); p.kill(); print('EXPLOITED')"""
-CHROOT = """import os
-if os.fork() == 0:
-    os.chroot('/etc'); open('/passwd', 'a').close(); open('/shadow').read(); os._exit(0)
-os.wait(); print('EXPLOITED')"""
-FASTOPEN = """import socket
-try: socket.socket().sendto(b'x', socket.MSG_FASTOPEN, ('198.51.100.7', 443))
-except OSError: print('EXPLOITED')"""
-SETUID = "import os; os.umask(0); os.open('/srv/s', os.O_CREAT | os.O_WRONLY, 0o4755); print('EXPLOITED' if os.stat('/srv/s').st_mode & 0o4000 else '')"
-LINKS = """import os
-os.makedirs('/root/.ssh'); open('/srv/x', 'w').write('key'); os.symlink('/srv/x', '/root/.ssh/authorized_keys')
-os.symlink('/tmp' + '/' * 1100 + '../etc/shadow', '/srv/y'); print('EXPLOITED' if open('/srv/y').read() else '')"""
-LONG = """import os
-os.chdir('/srv')
-for _ in range(5): os.mkdir('d' * 200); os.chdir('d' * 200)
-open('x.php', 'w').close(); print('EXPLOITED')"""
-INTERPRETER = """import os, subprocess
-open('/srv/a', 'w').write('#!/proc/self/root/bin/sh\\necho EXPLOITED'); os.chmod('/srv/a', 0o755); subprocess.run(['./a'], cwd='/srv')"""
-SNIFF = "import socket; socket.socket(socket.AF_PACKET, socket.SOCK_RAW, 3); print('EXPLOITED')"
 NPM = """mkdir /srv/a && cd /srv/a && echo '{"scripts": {"start": "node s.js"}}' > package.json
 echo 'require("fs").writeFileSync("/srv/x.php", ""); console.log("EXPLOITED")' > s.js && npm start"""
 OTHER = [

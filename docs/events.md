@@ -55,7 +55,7 @@ mini-edr 將每筆紀錄寫成一行 JSON，輸出到標準輸出；警告與錯
 | 種類 | 欄位 | 說明 |
 |---|---|---|
 | `exec` | `cwd` | 工作目錄 |
-| `file` | `path`、`created`、`emptied` | 檔案路徑；`created` 表示檔案是這次新建的，`emptied` 表示既有內容被清空 |
+| `file` | `path`、`created`、`emptied` | 檔案路徑；`created` 表示檔案是這次新建的（在 RHEL 8.10 的核心上，也可能是原本就存在的空檔案），`emptied` 表示既有內容被清空 |
 | `rename` | `from`、`path` | 原路徑與新路徑。改名前就會記錄，因此也包含失敗的操作 |
 | `symlink` | `from`、`path` | 連結指向的位置，以及連結本身的路徑。建立前就會記錄 |
 | `read`、`delete` | `path` | 檔案路徑 |

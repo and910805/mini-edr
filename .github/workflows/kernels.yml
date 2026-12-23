@@ -1,0 +1,28 @@
+name: Kernels
+on:
+  push:
+    branches: [main]
+    paths: [bpf/**, main.go, Dockerfile, go.mod, test/kernels.py, test/cases.py, test/vm/**, .github/workflows/kernels.yml]
+  pull_request:
+    paths: [bpf/**, main.go, Dockerfile, go.mod, test/kernels.py, test/cases.py, test/vm/**, .github/workflows/kernels.yml]
+  schedule:
+    - cron: "41 3 2 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  kernels:
+    name: Attacks on the kernels of 8 distributions, x86-64 and ARM64
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: test/kernels/*.vmlinuz
+          key: kernels-${{ hashFiles('test/kernels.py') }}
+          restore-keys: kernels-
+      - run: python3 test/kernels.py --jobs 2

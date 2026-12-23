@@ -55,7 +55,7 @@ In every record except `ready` and `stats`.
 | Record | Field | Meaning |
 |---|---|---|
 | `exec` | `cwd` | working directory |
-| `file` | `path`, `created`, `emptied` | the file; `created` if it did not exist before, `emptied` if its content was removed |
+| `file` | `path`, `created`, `emptied` | the file; `created` if it did not exist before (on the kernel of RHEL 8.10, it can also be an empty file that was there), `emptied` if its content was removed |
 | `rename` | `from`, `path` | old and new path. Recorded before the kernel does it, so failed attempts are included |
 | `symlink` | `from`, `path` | where the link leads, and the link itself. Recorded before the kernel creates it |
 | `read`, `delete` | `path` | the file |

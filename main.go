@@ -14,14 +14,17 @@ import (
 	"os/signal"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
 
 	"github.com/cilium/ebpf"
+	"github.com/cilium/ebpf/asm"
 	"github.com/cilium/ebpf/btf"
 	"github.com/cilium/ebpf/link"
 	"github.com/cilium/ebpf/ringbuf"
+	"github.com/cilium/ebpf/rlimit"
 	"golang.org/x/sys/unix"
 )
 
@@ -96,7 +99,7 @@ func run(o options, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
-	coll, programs, disabled, err := load()
+	coll, hooks, disabled, err := load()
 	if err != nil {
 		return err
 	}
@@ -107,20 +110,20 @@ func run(o options, stdout io.Writer) error {
 	// Nothing is closed: the kernel detaches the programs when this process has ended. Doing it
 	// here, one after the other, can take longer than a container gets to stop.
 	var links []link.Link
-	for _, name := range programs {
-		l, err := link.AttachTracing(link.TracingOptions{Program: coll.Programs[name]})
+	for _, h := range hooks {
+		l, err := h.attach(coll.Programs[h.program()])
 		if err != nil {
-			return fmt.Errorf("attach %s: %w", name, err)
+			return fmt.Errorf("attach %s: %w", h.program(), err)
 		}
 		links = append(links, l)
 	}
 	defer runtime.KeepAlive(links) // otherwise the garbage collector closes them
 	// Attached first, scanned second: anything started meanwhile waits in the ring buffer.
-	if err := seed(engine.tree, coll.Programs["list_tasks"]); err != nil {
+	if err := seed(engine.tree, coll); err != nil {
 		return fmt.Errorf("list running processes: %w", err)
 	}
 	if !o.host && !engine.tree.hasContainers() {
-		log.Print("warning: no containers found. They are recognised by their cgroup v2 name; use -host to watch everything")
+		log.Print("warning: no containers found. They are recognised by the name of their cgroup; use -host to watch everything")
 	}
 
 	sig, stop := make(chan os.Signal, 1), make(chan struct{}, 1)
@@ -222,9 +225,65 @@ func run(o options, stdout io.Writer) error {
 	return report()
 }
 
-// load puts the eBPF programs into the kernel. It returns the names of those to
-// attach, and the events that this kernel cannot report.
-func load() (coll *ebpf.Collection, programs, disabled []string, err error) {
+// hook is a kernel function or tracepoint, and the eBPF program for it.
+type hook struct {
+	name, function string // no function: a tracepoint
+	kprobe         bool   // use the kprobe instead of the fentry program
+}
+
+func (h hook) program() string {
+	if h.kprobe {
+		return "kp_" + h.name
+	}
+	return "on_" + h.name
+}
+
+func (h hook) attach(p *ebpf.Program) (link.Link, error) {
+	if h.kprobe {
+		l, err := link.Kprobe(h.function, p, nil)
+		if errors.Is(err, os.ErrPermission) {
+			err = fmt.Errorf("Debian on ARM64 before Linux 6.4 also needs CAP_SYS_ADMIN, or the setting kernel.perf_event_paranoid=2 on the host: %w", err)
+		}
+		return l, err
+	}
+	return link.AttachTracing(link.TracingOptions{Program: p})
+}
+
+// needed are the hooks that every supported kernel has.
+var needed = []hook{{name: "fork"}, {name: "exec"}, {name: "exit"}, {name: "file_open", function: "security_file_open"},
+	{name: "connect", function: "security_socket_connect"}, {name: "trace", function: "security_ptrace_access_check"}, {name: "socket", function: "security_socket_create"}}
+
+var optional = []hook{{name: "rename", function: "security_path_rename"}, {name: "link", function: "security_path_link"},
+	{name: "unlink", function: "security_path_unlink"}, {name: "truncate", function: "security_path_truncate"}, {name: "truncate_open", function: "security_file_truncate"},
+	{name: "chmod", function: "security_path_chmod"}, {name: "symlink", function: "security_path_symlink"}, {name: "fastopen", function: "__inet_stream_connect"}}
+
+// hasFentry tries whether eBPF programs can be attached to kernel functions directly. Not on
+// ARM64 before Linux 6.4, and not if the kernel was built without the function tracer.
+func hasFentry() bool {
+	p, err := ebpf.NewProgram(&ebpf.ProgramSpec{Type: ebpf.Tracing, AttachType: ebpf.AttachTraceFEntry, AttachTo: "security_socket_create",
+		License: "Dual MIT/GPL", Instructions: asm.Instructions{asm.Mov.Imm(asm.R0, 0), asm.Return()}})
+	if err != nil {
+		return false
+	}
+	defer p.Close()
+	l, err := link.AttachTracing(link.TracingOptions{Program: p})
+	if err != nil {
+		return false
+	}
+	l.Close()
+	return true
+}
+
+// hasHelper tells whether the kernel has a function for eBPF programs, by its name in enum bpf_func_id.
+func hasHelper(kernel *btf.Spec, name string) bool {
+	var ids *btf.Enum
+	return kernel.TypeByName("bpf_func_id", &ids) == nil &&
+		slices.ContainsFunc(ids.Values, func(v btf.EnumValue) bool { return v.Name == "BPF_FUNC_"+name })
+}
+
+// load puts the eBPF programs into the kernel. It returns the hooks to attach them to,
+// and the events that this kernel cannot report.
+func load() (coll *ebpf.Collection, hooks []hook, disabled []string, err error) {
 	kernel, err := btf.LoadKernelSpec()
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("no type information (BTF) for this kernel, see /sys/kernel/btf/vmlinux: %w", err)
@@ -233,33 +292,48 @@ func load() (coll *ebpf.Collection, programs, disabled []string, err error) {
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	programs = []string{"on_fork", "on_exec", "on_exit", "on_file_open", "on_connect", "on_trace", "on_socket"}
-	for _, optional := range []struct{ prog, hook string }{{"on_rename", "security_path_rename"}, {"on_link", "security_path_link"},
-		{"on_unlink", "security_path_unlink"}, {"on_truncate", "security_path_truncate"}, {"on_truncate_open", "security_file_truncate"},
-		{"on_chmod", "security_path_chmod"}, {"on_symlink", "security_path_symlink"}, {"on_fastopen", "__inet_stream_connect"}} {
+	// Before Linux 5.11 the buffer counts as locked memory. compose.yaml raises that limit; without it, this needs CAP_SYS_RESOURCE.
+	limited := rlimit.RemoveMemlock()
+
+	hooks = slices.Clone(needed)
+	for _, h := range optional {
 		var fn *btf.Func
-		if kernel.TypeByName(optional.hook, &fn) == nil {
-			programs = append(programs, optional.prog)
-			continue
+		if kernel.TypeByName(h.function, &fn) == nil {
+			hooks = append(hooks, h)
+		} else if h.name != "truncate_open" && h.name != "fastopen" { // before Linux 6.2 truncate sees both; a kernel without TCP/IP needs none
+			disabled = append(disabled, h.name)
 		}
-		delete(spec.Programs, optional.prog)
-		if optional.prog == "on_truncate_open" || optional.prog == "on_fastopen" { // before Linux 6.2 on_truncate sees both; a kernel without TCP/IP needs none
-			continue
-		}
-		disabled = append(disabled, strings.TrimPrefix(optional.prog, "on_"))
 	}
 	if disabled != nil {
 		log.Printf("warning: this kernel was built without CONFIG_SECURITY_PATH, so there are no %s events: EDR-010, EDR-018 and EDR-029 are off, EDR-017 misses deleted and most emptied files, and EDR-004 to 006 miss renamed files",
 			strings.Join(disabled, ", "))
 	}
+	list := "list_tasks"
+	if !hasHelper(kernel, "copy_from_user_task") {
+		list = "list_tasks_old"
+	}
+	wanted, kprobes := map[string]bool{list: true}, !hasFentry()
+	if kprobes {
+		log.Print("this kernel has no fentry for this CPU. Using kprobes instead, which cost more")
+	}
+	for i := range hooks {
+		hooks[i].kprobe = kprobes && hooks[i].function != ""
+		wanted[hooks[i].program()] = true
+	}
+	maps.DeleteFunc(spec.Programs, func(name string, _ *ebpf.ProgramSpec) bool { return !wanted[name] })
+
 	coll, err = ebpf.NewCollection(spec)
 	var ve *ebpf.VerifierError
 	switch {
-	case errors.Is(err, os.ErrPermission):
-		return nil, nil, nil, errors.New("the capabilities CAP_BPF and CAP_PERFMON are needed, or root")
-	case errors.As(err, &ve):
+	case errors.As(err, &ve): // first, because a refused program can also be reported as a missing permission
 		log.Printf("%+v", ve)
-		return nil, nil, nil, fmt.Errorf("kernel %s does not accept the eBPF programs; 5.18 or newer is needed: %w", kernelRelease(), err)
+		return nil, nil, nil, fmt.Errorf("kernel %s does not accept the eBPF programs; Linux 5.8 or newer is needed, or the kernel of RHEL 8.10: %w", kernelRelease(), err)
+	case errors.Is(err, os.ErrPermission):
+		hint := "the capabilities CAP_BPF and CAP_PERFMON are needed, or root. Docker before 23.0 allows eBPF only with CAP_SYS_ADMIN"
+		if limited != nil {
+			hint += ". This kernel also needs an unlimited RLIMIT_MEMLOCK"
+		}
+		return nil, nil, nil, fmt.Errorf("%s: %w", hint, err)
 	case err != nil:
 		return nil, nil, nil, fmt.Errorf("load the eBPF programs into kernel %s: %w", kernelRelease(), err)
 	}
@@ -278,7 +352,7 @@ func load() (coll *ebpf.Collection, programs, disabled []string, err error) {
 			return nil, nil, nil, err
 		}
 	}
-	return coll, programs, disabled, nil
+	return coll, hooks, disabled, nil
 }
 
 // readLost asks how many events found no place in the buffer.
@@ -337,7 +411,17 @@ func (o *Output) setBootTime() error {
 }
 
 // seed reads the list of running processes from the eBPF iterator.
-func seed(t *Tree, prog *ebpf.Program) error {
+func seed(t *Tree, coll *ebpf.Collection) error {
+	prog, fromProc := coll.Programs["list_tasks"], false
+	if prog == nil {
+		prog, fromProc = coll.Programs["list_tasks_old"], true
+		if ns, _ := os.Readlink("/proc/self/ns/pid"); ns != "pid:[4026531836]" { // the number of the first one is fixed
+			log.Print("warning: the arguments of the programs that already run are not known. On this kernel, that needs the PID namespace of the host")
+			fromProc = false
+		} else if _, err := os.ReadFile("/proc/1/cmdline"); err != nil {
+			log.Printf("warning: the arguments of some programs that already run are not known, because /proc hides them (option hidepid): %v", err)
+		}
+	}
 	it, err := link.AttachIter(link.IterOptions{Program: prog})
 	if err != nil {
 		return err
@@ -358,8 +442,36 @@ func seed(t *Tree, prog *ebpf.Program) error {
 		if err != nil {
 			return err
 		}
+		if fromProc {
+			e.Args, e.Truncated = procArgs("/proc", e.PID, e.Start)
+		}
 		running = append(running, e)
 	}
 	t.Seed(running)
 	return nil
+}
+
+// procArgs reads the arguments of a running process, if the PID still belongs to the one that
+// was created at start, in nanoseconds since boot.
+func procArgs(proc string, pid uint32, start uint64) (args []string, truncated bool) {
+	dir := fmt.Sprintf("%s/%d/", proc, pid)
+	f, err := os.Open(dir + "cmdline")
+	if err != nil {
+		return nil, false
+	}
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, 2049))
+	stat, err2 := os.ReadFile(dir + "stat")
+	// Field 22 is the start in hundredths of a second. The name in field 2 can contain anything, so count from its end.
+	fields := strings.Fields(string(stat[bytes.LastIndexByte(stat, ')')+1:]))
+	if err != nil || err2 != nil || len(fields) < 20 {
+		return nil, false
+	}
+	if ticks, err := strconv.ParseUint(fields[19], 10, 64); err != nil || ticks != start/1e7 {
+		return nil, false
+	}
+	if len(b) > 2048 {
+		return splitArgs(b[:2048]), true
+	}
+	return splitArgs(b), false
 }

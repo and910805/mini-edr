@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -12,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/cilium/ebpf"
 )
 
 func exec(pid, ppid uint32, file string, args ...string) Event {
@@ -94,6 +97,23 @@ func TestContainer(t *testing.T) {
 	tree.Apply(fork(11, 10))
 	if p := tree.Apply(exec(11, 10, "/bin/id", "id")); p.ContainerID != id || p.Container != id[:12] {
 		t.Errorf("a process that left the cgroup of its container: %q", p.Container)
+	}
+}
+
+// A process can be in a cgroup so far below its container that the kernel side does not find the ID.
+func TestSeedContainerOfParent(t *testing.T) {
+	id := strings.Repeat("ab", 32)
+	tree := NewTree()
+	tree.Seed([]Event{
+		{Type: evRunning, PID: 12, PPID: 11, File: "python3"},
+		{Type: evRunning, PID: 11, PPID: 10, File: "sh"},
+		{Type: evRunning, PID: 10, PPID: 1, File: "node", Cgroup: "docker-" + id + ".scope"},
+		{Type: evRunning, PID: 1, File: "systemd"},
+	})
+	for pid, want := range map[uint32]string{1: "", 10: id, 11: id, 12: id} {
+		if got := tree.procs[pid].ContainerID; got != want {
+			t.Errorf("PID %d: container %q, want %q", pid, got, want)
+		}
 	}
 }
 
@@ -531,4 +551,64 @@ func benchmarkEngine(b *testing.B) *Engine {
 	b.ReportAllocs()
 	b.ResetTimer()
 	return g
+}
+
+// Before Linux 5.18, the arguments of running programs come from /proc.
+func TestProcArgs(t *testing.T) {
+	write := func(pid, cmdline, name string, ticks int) string {
+		dir := t.TempDir()
+		if err := os.MkdirAll(dir+"/"+pid, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		stat := fmt.Sprintf("%s (%s) S 1 7 7 0 -1 4194560 1 2 3 4 5 6 7 8 20 0 1 0 %d 100 200\n", pid, name, ticks)
+		for file, text := range map[string]string{"cmdline": cmdline, "stat": stat} {
+			if err := os.WriteFile(dir+"/"+pid+"/"+file, []byte(text), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return dir
+	}
+	args, truncated := procArgs(write("7", "npm\x00start\x00", "a) S 1 (b", 123), 7, 1239999999)
+	if !slices.Equal(args, []string{"npm", "start"}) || truncated {
+		t.Errorf("got %q, %v", args, truncated)
+	}
+	if args, _ := procArgs(write("7", "npm\x00", "npm", 124), 7, 1239999999); args != nil {
+		t.Errorf("another process with the same PID: got %q", args)
+	}
+	if args, truncated := procArgs(write("7", strings.Repeat("x", 3000), "x", 1), 7, 1e7); len(args) != 1 || len(args[0]) != 2048 || !truncated {
+		t.Errorf("long command line: %d arguments, truncated %v", len(args), truncated)
+	}
+	if args, _ := procArgs(t.TempDir(), 7, 1e7); args != nil {
+		t.Errorf("a process that is gone: got %q", args)
+	}
+}
+
+// The programs that main.go asks for must be in the object file, each as fentry and as kprobe.
+func TestHookPrograms(t *testing.T) {
+	if len(bpfObject) == 0 {
+		t.Skip("bpf/edr.bpf.o is not built")
+	}
+	spec, err := ebpf.LoadCollectionSpecFromReader(bytes.NewReader(bpfObject))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]bool{"list_tasks": true, "list_tasks_old": true}
+	for _, h := range slices.Concat(needed, optional) {
+		want[h.program()] = true
+		if h.function == "" {
+			continue
+		}
+		h.kprobe = true
+		want[h.program()] = true
+		for name, section := range map[string]string{"on_" + h.name: "fentry/" + h.function, "kp_" + h.name: "kprobe/" + h.function} {
+			if p := spec.Programs[name]; p == nil || p.SectionName != section {
+				t.Errorf("%s is not in section %s", name, section)
+			}
+		}
+	}
+	for name := range spec.Programs {
+		if !want[name] {
+			t.Errorf("main.go never uses %s", name)
+		}
+	}
 }

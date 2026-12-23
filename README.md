@@ -119,7 +119,7 @@
 - **只看「高」級時，Falco 全部規則偵測較多**（51%，mini-edr 37%），但 20 個未看過的正常程式中有 10 個出現「高」級誤報，mini-edr 沒有。
 - 攻擊都由一個代表網站服務的程式啟動。**mini-edr 只判斷服務啟動的程式**；從 `docker exec` 或 ssh 執行同樣的命令時，告警會少很多，而 Falco 與 Tracee 監看所有程式。
 - event-generator 是 Falco 自己的測試工具，Falco 開啟全部規則時在這一欄領先。mini-edr 的規則則是參考三個「開發用」欄位的內容寫成的。
-- 數字來自作者在一台電腦上的一次測量，可用[文件中的指令](ATTACK-TESTS.md#重現)重現。沒有測量商業 EDR，因此不宣稱與它們的比較結果。
+- 數字來自作者在一台電腦上對 v0.1.0 的一次測量，之後規則沒有改變；可用[文件中的指令](ATTACK-TESTS.md#重現)重現。沒有測量商業 EDR，因此不宣稱與它們的比較結果。
 
 方法、各項測試的結果（未看過的只公布總數）與其他限制，見[攻擊工具實測](ATTACK-TESTS.md)。
 
@@ -151,7 +151,7 @@
 
 相同負載：啟動 4,000 個程式，開啟檔案寫入 20,000 次、讀取 100,000 次；7 輪取中位數，每輪順序隨機。粗體是最好的結果。mini-edr 為預設設定；輸出所有事件時，每次程式啟動增加 37 µs 而不是 26 µs，CPU 時間 0.54 秒。在此負載下，mini-edr 與 Falco 預設規則沒有遺失事件，Falco 全部規則在 7 輪中共回報 7 次事件遺失，Tracee 的輸出無法判斷。Falco 的記憶體用量與 CPU 數有關（預設每 2 個 CPU 使用一個緩衝區），CPU 較少的機器會少一些。
 
-換算成日常情況：每秒開啟 1,000 個檔案的服務，讀取時每秒約多花 0.5 毫秒，寫入時約 1.3 毫秒。這些數字來自一台電腦（Docker Desktop，16 CPU），可用 `python3 test/bench.py 7 --compare` 在自己的環境重測。
+換算成日常情況：每秒開啟 1,000 個檔案的服務，讀取時每秒約多花 0.5 毫秒，寫入時約 1.3 毫秒。這些數字來自一台電腦（Docker Desktop，16 CPU），可用 `python3 test/bench.py 7 --compare` 在自己的環境重測。表中數字以 v0.1.0 測得；支援更多核心之後，與 v0.1.0 輪流執行 7 輪比較，差距小於各輪之間的變動（每次程式啟動 +27 與 +31 µs，CPU 都是 0.39 秒，記憶體 28.6 與 28.3 MiB）。
 
 ### 負擔低的原因
 
@@ -181,7 +181,7 @@
 
 ### 設計重點
 
-- **CO-RE**：同一個 eBPF 目的檔適用不同核心版本，不需要在主機上編譯，也不需要核心標頭檔。
+- **CO-RE**：同一個 eBPF 目的檔適用核心 4.18（RHEL 8）到 6.18、x86-64 與 ARM64，不需要在主機上編譯，也不需要核心標頭檔。啟動時依核心具備的功能選擇掛載方式：優先使用負擔較低的 fentry，不支援時改用 kprobe。
 - **程序事件優先**：緩衝區保留四分之一給程序事件。大量檔案寫入蓋不掉程式啟動的紀錄。
 - **最小權限**：只需要 `BPF` 與 `PERFMON` 兩項 capability，不使用 `--privileged`，不掛載 Docker socket；檔案系統唯讀，沒有網路。共用主機的 PID 命名空間，用來列出啟動前就在執行的程序；共用 UTS 命名空間，用來取得主機名稱。
 - **不信任輸入**：命令列、路徑與程式名稱都可能由攻擊者決定，長度受限，輸出時以 JSON 跳脫。解析由記憶體安全的 Go 處理，避免緩衝區溢位出現在高權限的感測器中。
@@ -190,9 +190,12 @@
 
 | 需求 | 確認方式 |
 |---|---|
-| Linux 核心 5.18 以上，含 BTF | `uname -r`；檔案 `/sys/kernel/btf/vmlinux` 存在。Debian 12、Ubuntu 24.04 與 Docker Desktop 符合 |
-| cgroup v2 | `docker info` 顯示 `Cgroup Version: 2` |
-| x86-64 與 Docker | |
+| Linux 核心 5.8 以上，或 RHEL 8.10 系列的 4.18.0-553 | `uname -r` |
+| 核心內建型別資訊（BTF） | 檔案 `/sys/kernel/btf/vmlinux` 存在 |
+| x86-64 或 ARM64 | `uname -m` |
+| Docker 23.0 以上，含 Compose | `docker version`；較舊的版本見[支援的系統](#支援的系統) |
+
+cgroup v1 與 v2 都支援。各發行版的實測結果見[支援的系統](#支援的系統)。
 
 ```sh
 git clone https://github.com/and910805/mini-edr
@@ -215,6 +218,29 @@ docker logs -f mini-edr | jq -rf docs/alerts.jq
 ```
 
 不使用 Docker 時，可從 [Releases](https://github.com/and910805/mini-edr/releases) 下載執行檔，以 root 執行 `./mini-edr -alerts-only`（不加此選項會輸出所有事件）。它仍然只監看容器，Docker 與 Podman 的容器都能辨識。
+
+## 支援的系統
+
+以各發行版的原廠核心在虛擬機中測試。每個核心執行 25 種攻擊，全部都要觸發預期的告警，並確認能辨識感測器啟動前就在執行的服務，以及沒有容器時的 `-host` 模式。虛擬機中沒有 Docker，容器以名稱相同的 cgroup 代替。
+
+| 發行版 | 核心 | x86-64 | ARM64 |
+|---|---|:---:|:---:|
+| Rocky Linux 8.10（與 RHEL 8.10、AlmaLinux 8.10 同源） | 4.18 | 通過（cgroup v1、v2、混合） | 未測試 |
+| Debian 11 | 5.10 | 通過（cgroup v1、v2） | 通過 ¹ |
+| Rocky Linux 9（與 RHEL 9、AlmaLinux 9 同源） | 5.14 | 通過（cgroup v1、v2） | 通過 |
+| Ubuntu 22.04 | 5.15 | 通過（cgroup v1、v2、混合） | 通過 |
+| Debian 12 | 6.1 | 通過 | 通過 ¹ |
+| openSUSE Leap 15.6 | 6.4 | 通過（cgroup v1、v2） | 未測試 |
+| Ubuntu 24.04 | 6.8 | 通過 | 未測試 |
+| Debian 13 | 6.12 | 通過 | 通過 |
+
+其他核心 5.8 以上且含 BTF 的發行版應該也能使用，但沒有實測。執行 `python3 test/kernels.py` 可以重現這張表，只需要 Docker 與 Python 3。
+
+**Docker 23.0 之前的版本**（包括 Debian 11 與 12 內附的 20.10）預設只允許具有 `SYS_ADMIN` 的容器使用 eBPF。請升級 Docker，或在 `compose.yaml` 的 `cap_add` 加入 `SYS_ADMIN`。
+
+¹ Debian 的 ARM64 版在核心 6.4 之前還需要 `SYS_ADMIN`：在 `compose.yaml` 的 `cap_add` 加入，或在主機設定 `kernel.perf_event_paranoid=2`。
+
+**不支援**：核心沒有 BTF 或版本過舊的系統，例如 RHEL 7、CentOS 7、RHEL 8.0 到 8.2，以及使用原始 5.4 核心的 Ubuntu 20.04（它的 HWE 5.15 核心符合條件，但沒有實測）。32 位元系統也不支援。
 
 ## 設定
 
@@ -257,14 +283,15 @@ docker logs -f mini-edr | jq -rf docs/alerts.jq
 | 特殊的檔案操作 | 將整個目錄改名後的內容、容器自行建立的 bind mount、超過 48 層的路徑無法正確判斷；PHP 上傳檔存到 volume 時由 EDR-005 而非 EDR-010 告警 |
 | 惡意套件 | 套件安裝期間，寫入與執行程式檔的告警大多停用，因為安裝程式本來就會這樣做。保留的規則見[名詞](docs/rules.md#名詞) |
 | Kubernetes | 能辨識 containerd 與 CRI-O 的容器 ID，但尚未在 Kubernetes 上測試，也沒有提供 DaemonSet 設定；告警不含 Pod 與 namespace 名稱 |
-| 專案狀態 | 第一個公開版本，由個人維護，不承諾支援時間。正式環境使用前，請先在測試環境評估誤報與負擔 |
-| 平台 | 只支援 x86-64；主要在 Docker Desktop（核心 6.18）上測試，CI 另以 Ubuntu 24.04 的核心執行端對端測試 |
+| 專案狀態 | 早期版本（0.x），由個人維護，不承諾支援時間。正式環境使用前，請先在測試環境評估誤報與負擔 |
+| 平台 | 舊核心與 ARM64 以模擬的虛擬機測試，沒有在 ARM64 實體機器或這些發行版的 Docker 上測試。含 Docker 的完整測試在 Docker Desktop（核心 6.18）與 CI 的 Ubuntu 24.04 上執行 |
 
 ## 開發與測試
 
 ```sh
 docker compose build                       # 含 gofmt、go vet 與單元測試
 python3 test/e2e.py ../cve-repro-2026      # 端對端測試，約一分鐘
+python3 test/kernels.py                    # 13 個發行版核心，約三分鐘；第一次下載約 670 MB
 ```
 
 端對端測試會攻擊一個真實的漏洞服務，並檢查繞過手法、事件洪水、磁碟寫滿與正常程式。推送到 main、每個 pull request，以及每月一次，由 CI 在真實核心上執行。

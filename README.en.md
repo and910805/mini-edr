@@ -119,7 +119,7 @@ Share of tests with an alert of medium or high severity. For false positives, lo
 - **At high severity alone, Falco with all rules finds more** (51%, mini-edr 37%). It also raises high false positives for 10 of the 20 unseen programs, mini-edr for none.
 - A program that stands for a web service starts all attacks. **mini-edr only judges what services start.** If the same commands come from `docker exec` or ssh, there are far fewer alerts, while Falco and Tracee watch every program.
 - The event-generator is Falco's own test tool, and Falco with all rules leads there. The rules of mini-edr were written with the three development columns in view.
-- The author measured this once on one computer. You can [repeat it](ATTACK-TESTS.en.md#repeat-it). No commercial EDR was measured, so nothing is claimed about them.
+- The author measured v0.1.0 once on one computer; the rules have not changed since. You can [repeat it](ATTACK-TESTS.en.md#repeat-it). No commercial EDR was measured, so nothing is claimed about them.
 
 Method, results per test (for the held-out half only the totals) and further limits: [attack tests](ATTACK-TESTS.en.md).
 
@@ -151,7 +151,7 @@ What stays invisible is mostly unauthorised reading, broken cryptography and exh
 
 The same load for all: 4,000 program starts, 20,000 files opened for writing and 100,000 for reading; median of 7 rounds in random order. The best result is bold. mini-edr runs with its default settings; when it writes all events, a program start costs +37 µs instead of +26 µs, and the CPU time is 0.54 s. Under this load mini-edr and Falco with default rules lost no events, Falco with all rules reported losses 7 times in the 7 rounds, and the output of Tracee does not tell. Falco's memory depends on the number of CPUs (by default one buffer for every 2), so it is lower on smaller machines.
 
-In everyday terms: a service that opens 1,000 files a second spends about 0.5 ms more each second if it reads them, and 1.3 ms if it writes them. The numbers come from one computer (Docker Desktop, 16 CPUs). `python3 test/bench.py 7 --compare` measures yours.
+In everyday terms: a service that opens 1,000 files a second spends about 0.5 ms more each second if it reads them, and 1.3 ms if it writes them. The numbers come from one computer (Docker Desktop, 16 CPUs). `python3 test/bench.py 7 --compare` measures yours. The table was measured with v0.1.0. After support for more kernels was added, both versions ran in turn for 7 rounds, and the difference is smaller than the variation between rounds (+27 and +31 µs for each program start, 0.39 s of CPU time for both, 28.6 and 28.3 MiB of memory).
 
 ### Why it costs little
 
@@ -181,7 +181,7 @@ File and network events come from the security checks of the kernel (LSM hooks; 
 
 ### Design
 
-- **CO-RE.** The same eBPF object file works on different kernels. Nothing is compiled on the host, and no kernel headers are needed.
+- **CO-RE.** The same eBPF object file works on Linux 4.18 (RHEL 8) to 6.18, on x86-64 and ARM64. Nothing is compiled on the host, and no kernel headers are needed. At start it looks at what the kernel offers: fentry, which costs less, or kprobes where fentry is missing.
 - **Process events first.** A quarter of the buffer is kept for them, so a flood of file writes cannot hide a program start.
 - **Least privilege.** Only the capabilities `BPF` and `PERFMON`; no `--privileged`, no Docker socket, a read-only file system and no network. It shares the PID namespace of the host, to list the processes that are already running, and the UTS namespace, for the host name.
 - **Input is not trusted.** Attackers can choose command lines, paths and program names. Their length is limited, JSON escapes them in the output, and memory-safe Go parses them, which avoids buffer overflows in a sensor with high privileges.
@@ -190,9 +190,12 @@ File and network events come from the security checks of the kernel (LSM hooks; 
 
 | Needed | How to check |
 |---|---|
-| Linux 5.18 or newer with BTF | `uname -r`; the file `/sys/kernel/btf/vmlinux` exists. Debian 12, Ubuntu 24.04 and Docker Desktop have it |
-| cgroup v2 | `docker info` shows `Cgroup Version: 2` |
-| x86-64 and Docker | |
+| Linux 5.8 or newer, or 4.18.0-553 of the RHEL 8.10 family | `uname -r` |
+| Type information in the kernel (BTF) | the file `/sys/kernel/btf/vmlinux` exists |
+| x86-64 or ARM64 | `uname -m` |
+| Docker 23.0 or newer, with Compose | `docker version`; for older ones see [supported systems](#supported-systems) |
+
+Both cgroup v1 and v2 work. [Supported systems](#supported-systems) lists what was tested.
 
 ```sh
 git clone https://github.com/and910805/mini-edr
@@ -215,6 +218,29 @@ docker logs -f mini-edr | jq -rf docs/alerts.jq
 ```
 
 Without Docker, download the program from [Releases](https://github.com/and910805/mini-edr/releases) and run `./mini-edr -alerts-only` as root (without the option it writes all events). It still watches containers only; those of Docker and Podman are recognised.
+
+## Supported systems
+
+Tested with the original kernels of the distributions, in virtual machines. On each kernel, 25 attacks must all raise the expected alerts. A service that was already running before the sensor, and `-host` without any container, must be recognised too. There is no Docker in the virtual machines: cgroups with the same names stand for containers.
+
+| Distribution | Kernel | x86-64 | ARM64 |
+|---|---|:---:|:---:|
+| Rocky Linux 8.10 (same sources as RHEL 8.10 and AlmaLinux 8.10) | 4.18 | passed (cgroup v1, v2, hybrid) | not tested |
+| Debian 11 | 5.10 | passed (cgroup v1, v2) | passed ¹ |
+| Rocky Linux 9 (same sources as RHEL 9 and AlmaLinux 9) | 5.14 | passed (cgroup v1, v2) | passed |
+| Ubuntu 22.04 | 5.15 | passed (cgroup v1, v2, hybrid) | passed |
+| Debian 12 | 6.1 | passed | passed ¹ |
+| openSUSE Leap 15.6 | 6.4 | passed (cgroup v1, v2) | not tested |
+| Ubuntu 24.04 | 6.8 | passed | not tested |
+| Debian 13 | 6.12 | passed | passed |
+
+Other distributions with Linux 5.8 or newer and BTF should work as well, but were not tested. `python3 test/kernels.py` repeats this table and needs only Docker and Python 3.
+
+**Docker before 23.0**, which includes the 20.10 that comes with Debian 11 and 12, allows eBPF only in containers with `SYS_ADMIN`. Upgrade Docker, or add `SYS_ADMIN` to `cap_add` in `compose.yaml`.
+
+¹ On ARM64 before Linux 6.4, Debian also asks for `SYS_ADMIN`: add it to `cap_add` in `compose.yaml`, or set `kernel.perf_event_paranoid=2` on the host.
+
+**Not supported**: systems whose kernel is too old or has no BTF, such as RHEL 7, CentOS 7, RHEL 8.0 to 8.2, and Ubuntu 20.04 with its original 5.4 kernel (its HWE kernel 5.15 meets the requirements but was not tested). 32-bit systems are not supported either.
 
 ## Settings
 
@@ -257,14 +283,15 @@ Add options to `command` in [`compose.yaml`](compose.yaml), then apply them with
 | Unusual file operations | The content of a renamed folder, bind mounts that a container makes itself, and paths deeper than 48 levels are not judged correctly. An upload that PHP stores on a volume raises EDR-005 instead of EDR-010 |
 | Malicious packages | During an installation most alerts for writing and running program files are off, because installers do that anyway. [Terms](docs/rules.en.md#terms) lists the rules that remain |
 | Kubernetes | The container IDs of containerd and CRI-O are recognised, but it has not been tested on Kubernetes, and there is no DaemonSet. Alerts do not name the pod or namespace |
-| State of the project | The first public release, maintained by one person, without a promised response time. Try it in a test environment before production, to see false positives and cost |
-| Platform | x86-64 only. Tested mostly on Docker Desktop (Linux 6.18); CI runs the end-to-end test on the kernel of Ubuntu 24.04 |
+| State of the project | An early version (0.x), maintained by one person, without a promised response time. Try it in a test environment before production, to see false positives and cost |
+| Platform | Older kernels and ARM64 were tested in emulated virtual machines, not on ARM64 hardware and not with the Docker of those distributions. The complete test with Docker runs on Docker Desktop (Linux 6.18) and, in CI, on Ubuntu 24.04 |
 
 ## Development
 
 ```sh
 docker compose build                       # with gofmt, go vet and the unit tests
 python3 test/e2e.py ../cve-repro-2026      # end-to-end test, about a minute
+python3 test/kernels.py                    # 13 kernels of 8 distributions, about three minutes; the first run downloads 670 MB
 ```
 
 The end-to-end test attacks a service with a real vulnerability. It covers ways around the rules, floods of events, a full disk and normal programs. CI runs it on a real kernel for every push to main and every pull request, and once a month.
