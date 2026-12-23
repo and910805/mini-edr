@@ -71,7 +71,7 @@ func TestConsole(t *testing.T) {
 		}
 	}
 	for _, key := range []string{"", "x", saved.Key + "x", strings.ToLower(saved.Key)} {
-		for _, x := range [][2]string{{"POST", "/api/do"}, {"GET", "/api/watch"}, {"GET", "/api/rules/en"}} {
+		for _, x := range [][2]string{{"POST", "/api/do"}, {"GET", "/api/watch"}, {"GET", "/api/version"}, {"GET", "/api/rules/en"}} {
 			if code, _ := get(x[0], x[1], key, `{"do":"kill","hold":1}`); code != http.StatusUnauthorized {
 				t.Errorf("%s with the key %q: %d", x[1], key, code)
 			}
@@ -87,6 +87,9 @@ func TestConsole(t *testing.T) {
 	}
 	if r := <-asked; r.Do != "release" || r.Hold != 3 || !r.Allow || r.Why != "a" || len(asked) != 0 {
 		t.Errorf("%+v", r)
+	}
+	if code, text := get("GET", "/api/version", saved.Key, ""); code != 200 || text != `{"version":"dev"}`+"\n" {
+		t.Error("without the check:", code, text)
 	}
 	if code, _ := get("GET", "/web/app.js", "", ""); code != 404 {
 		t.Error("other files:", code)
@@ -135,6 +138,29 @@ func TestRuleTexts(t *testing.T) {
 	}
 }
 
+// A new version is named once, so it must not become a part of "and 3 more".
+func TestUpdateInBurst(t *testing.T) {
+	sent := make(chan []byte, 9)
+	n := &notifier{consoleOptions: consoleOptions{format: "discord", lang: "zh", address: "https://" + strings.Repeat("x", 200)}, wait: 50 * time.Millisecond,
+		post: func(b []byte) error { sent <- b; return nil }}
+	rows := make(chan noticeRow, 99)
+	for range maxNoticeRows + 3 {
+		rows <- noticeRow{Type: "alert", Rule: "EDR-001", Severity: "high", Reason: strings.Repeat("r", 400), Chain: strings.Repeat("c", 400)}
+	}
+	rows <- noticeRow{Type: "update", Version: "9.8.7", Host: strings.Repeat("h", 64)}
+	go n.send(rows)
+	defer close(rows)
+	select {
+	case b := <-sent:
+		var got struct{ Content string }
+		if json.Unmarshal(b, &got) != nil || !strings.HasSuffix(got.Content, releasePage("9.8.7")) || len([]rune(got.Content)) > 2000 {
+			t.Errorf("%d characters: %s", len([]rune(got.Content)), got.Content)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("nothing was sent")
+	}
+}
+
 func TestNotice(t *testing.T) {
 	alert := noticeRow{Type: "alert", Host: "h", Rule: "EDR-003", Severity: "high", Reason: "```@everyone <!channel>\n\u202e", Container: "c", Chain: "a > b", AlertID: 4}
 	rows := func() []noticeRow {
@@ -169,6 +195,26 @@ func TestNotice(t *testing.T) {
 			}
 			if text, _ := body["text"].(string); format == "telegram" && len([]rune(text)) > 4096 {
 				t.Error("telegram allows 4,096 characters:", len([]rune(text)))
+			}
+		}
+	}
+	// A new version alone, and together with an alert. Its address must be a link, so it stays outside the code of Discord.
+	for _, format := range []string{"json", "slack", "discord", "telegram"} {
+		n := &notifier{consoleOptions: consoleOptions{format: format, lang: "en", address: "http://x:1"}}
+		for i, rows := range [][]noticeRow{{{Type: "update", Version: "9.8.7", Host: "a<b"}}, {alert, {Type: "update", Version: "9.8.7", Host: "a<b"}}} {
+			var got map[string]any
+			json.Unmarshal(n.body(rows, 0), &got)
+			text, _ := got["text"].(string)
+			if format == "discord" {
+				text, _ = got["content"].(string)
+			}
+			line := text[strings.LastIndex(text, "\n")+1:]
+			host := map[bool]string{true: "a&lt;b", false: "a<b"}[format == "slack"]
+			if line != "mini-edr 9.8.7 is available ("+host+" runs dev): https://github.com/and910805/mini-edr/releases/tag/v9.8.7" {
+				t.Errorf("%s: %q", format, text)
+			}
+			if alone := i == 0; alone && line != text || alone == strings.Contains(text, "http://x:1") {
+				t.Errorf("%s: %q", format, text)
 			}
 		}
 	}

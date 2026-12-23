@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"net/netip"
@@ -198,8 +199,72 @@ func TestIntelPriority(t *testing.T) {
 		}
 	}
 	put("c.txt", "# severity: critical\n203.0.113.6\n")
-	if _, err := LoadIntel(dir); err == nil {
-		t.Error("a wrong severity was accepted")
+	put("d.txt", "203.0.113.7\n")
+	if in, err := LoadIntel(dir); err == nil || in.Len() != 4 { // the sensor starts with the others
+		t.Error("a wrong severity:", in.Len(), err)
+	}
+}
+
+// New lists are used without a restart, and only when they are complete.
+func TestIntelWatch(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "later") // the folder may come later too
+	w := newIntelWatch(dir)
+	put := func(name, text string) {
+		if err := errors.Join(os.MkdirAll(dir, 0o700), os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// wait calls check as the sensor does, and returns the first answer.
+	wait := func() (*Intel, error) {
+		for range 200 {
+			if in, err := w.check(); in != nil || err != nil {
+				return in, err
+			}
+			time.Sleep(time.Millisecond)
+		}
+		return nil, nil
+	}
+	if in, err := wait(); in != nil || err != nil {
+		t.Error("without a change:", in, err)
+	}
+	put("a.txt", "203.0.113.5\n")
+	if w.check(); w.busy {
+		t.Error("read while somebody may still be writing")
+	}
+	put("a.txt", "203.0.113.5\n203.0.113.6\n")
+	if w.check(); w.busy {
+		t.Error("read although it has changed again")
+	}
+	if in, err := wait(); err != nil || in.Len() != 2 {
+		t.Fatal(in, err)
+	}
+	put("note.md", "x")
+	if in, err := wait(); in != nil || err != nil {
+		t.Error("another file:", in, err)
+	}
+	put("b.txt", "203.0.113.7\nnonsense\n")
+	if in, err := wait(); in != nil || err == nil || !strings.Contains(err.Error(), "b.txt:2") {
+		t.Error("a mistake:", in, err)
+	}
+	if in, err := wait(); in != nil || err != nil {
+		t.Error("the same mistake is reported once:", in, err)
+	}
+	put("b.txt", "203.0.113.7\n")
+	if in, err := wait(); err != nil || in.Len() != 3 {
+		t.Error("corrected:", in, err)
+	}
+	if err := os.Chmod(filepath.Join(dir, "b.txt"), 0o644); err != nil { // what the warning about rights asks for
+		t.Fatal(err)
+	}
+	if in, err := wait(); err != nil || in == nil || in.Len() != 3 {
+		t.Error("other rights:", in, err)
+	}
+	os.RemoveAll(dir)
+	if in, err := wait(); err != nil || in == nil || in.Len() != 0 {
+		t.Error("all lists removed:", in, err)
+	}
+	if in, err := newIntelWatch("").check(); in != nil || err != nil {
+		t.Error("without a folder:", in, err)
 	}
 }
 

@@ -86,8 +86,8 @@ func newEngine(o options) (*Engine, error) {
 		return nil, err
 	}
 	intel, err := LoadIntel(o.intel)
-	if err != nil {
-		return nil, err
+	if err != nil { // no reason to watch nothing at all
+		log.Printf("warning: IP lists are left out: %v", err)
 	}
 	g := NewEngine(sigma, intel)
 	g.containersOnly = !o.host
@@ -112,6 +112,7 @@ func newEngine(o options) (*Engine, error) {
 }
 
 func run(o options, stdout io.Writer) error {
+	lists := newIntelWatch(o.intel) // before they are read, to miss no change
 	engine, err := newEngine(o)
 	if err != nil {
 		return err
@@ -164,8 +165,8 @@ func run(o options, stdout io.Writer) error {
 		return err
 	}
 	ready := &Ready{Schema: schema, Version: version, Kernel: kernelRelease(), Rules: engine.sigma.Len(), Skipped: engine.sigma.skipped,
-		Commit: strings.TrimSpace(sigmaCommit), Intel: engine.intel.Len(), Exceptions: len(engine.exceptions), Services: slices.Sorted(maps.Keys(engine.tree.services)), Disabled: disabled}
-	if err := out.write(record{Type: "ready", Ready: ready}, started); err != nil {
+		Commit: strings.TrimSpace(sigmaCommit), Exceptions: len(engine.exceptions), Services: slices.Sorted(maps.Keys(engine.tree.services)), Disabled: disabled}
+	if err := out.write(record{Type: "ready", Ready: ready, Intel: new(engine.intel.Len())}, started); err != nil {
 		return err
 	}
 	if err := out.w.Flush(); err != nil {
@@ -190,12 +191,12 @@ func run(o options, stdout io.Writer) error {
 		stats.Suppressed, stats.Repeated, stats.Limited = engine.suppressed, engine.repeated, engine.limited
 		stats.Processes, stats.Uptime = len(engine.tree.procs), int(time.Since(started).Seconds())
 		s := stats
-		if err := out.write(record{Type: "stats", Stats: &s}, time.Now()); err != nil {
+		if err := out.write(record{Type: "stats", Stats: &s, Intel: new(engine.intel.Len())}, time.Now()); err != nil {
 			return err
 		}
 		return out.w.Flush()
 	}
-	reported, checked, stopping := started, started, time.Time{}
+	reported, checked, listed, stopping := started, started, started, time.Time{}
 	var reportedLost uint64
 	for {
 		now := time.Now()
@@ -213,6 +214,15 @@ func run(o options, stdout io.Writer) error {
 					return fmt.Errorf("write output: %w", err)
 				}
 				reported, reportedLost = now, stats.Lost
+			}
+			if now.Sub(listed) >= 5*time.Second {
+				listed = now
+				if in, err := lists.check(); err != nil {
+					log.Printf("warning: the IP lists have changed but cannot be used, the old ones stay: %v", err)
+				} else if in != nil {
+					engine.intel = in
+					log.Printf("IP lists loaded again: %d entries", in.Len())
+				}
 			}
 		}
 		select {

@@ -32,5 +32,9 @@ FROM scratch AS release
 COPY --from=build /out /
 
 FROM release
+LABEL org.opencontainers.image.title=mini-edr org.opencontainers.image.licenses=MIT \
+      org.opencontainers.image.source=https://github.com/and910805/mini-edr
+# For the console: notifications and the question for a new version go over HTTPS.
+COPY --from=go /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
 COPY --from=build --chown=65532:65532 /data /data
 ENTRYPOINT ["/mini-edr"]

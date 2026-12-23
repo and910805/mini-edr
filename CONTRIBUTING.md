@@ -10,6 +10,7 @@ Only Docker is needed. The build runs gofmt, go vet and the unit tests.
 docker compose build
 python3 test/e2e.py ../cve-repro-2026   # about a minute; needs https://github.com/and910805/cve-repro-2026
 python3 test/respond.py                 # pausing and releasing, about a minute; not while other containers run, it could pause them
+python3 test/update.py                  # after changes to update.sh, the compose files or the Dockerfile, about two minutes; needs Linux or WSL
 python3 test/kernels.py                 # after changes below bpf/ or in main.go: 13 kernels in virtual machines, about four minutes
 python3 test/bench.py                   # cost of the sensor on this computer
 python3 test/attack_tools.py run        # Falco event-generator, Atomic Red Team and normal programs; --compare adds Falco and Tracee

@@ -5,7 +5,7 @@
 <a href="https://github.com/and910805/mini-edr/releases"><img alt="Release" src="https://img.shields.io/github/v/release/and910805/mini-edr"></a>
 <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue"></a>
 </p>
-<p align="center"><a href="README.md">中文</a> | <b>English</b> | <a href="#quick-start">Quick start</a> | <a href="docs/rules.en.md">Detection rules</a> | <a href="docs/respond.en.md">Response</a> | <a href="ATTACK-TESTS.en.md">Tests and comparison</a></p>
+<p align="center"><a href="README.md">中文</a> | <b>English</b> | <a href="#quick-start">Quick start</a> | <a href="docs/rules.en.md">Detection rules</a> | <a href="docs/respond.en.md">Response</a> | <a href="docs/update.en.md">Updates</a> | <a href="ATTACK-TESTS.en.md">Tests and comparison</a></p>
 
 ![Alerts of a real attack: a code injection runs a discovery command, reads the password file, writes a program file, starts a dropped program and connects to a cloud metadata service](docs/alerts.svg)
 
@@ -13,7 +13,7 @@
 
 | Detection rules | Attacks detected | False positives | Memory | Image |
 |:---:|:---:|:---:|:---:|:---:|
-| **160** | **74%**<br><sub>of 175 held-out Atomic Red Team tests</sub> | **15%**<br><sub>of 20 unseen normal programs, none of high severity</sub> | **29 MiB** | **4.4 MB**<br><sub>11 MB unpacked</sub> |
+| **160** | **74%**<br><sub>of 175 held-out Atomic Red Team tests</sub> | **15%**<br><sub>of 20 unseen normal programs, none of high severity</sub> | **29 MiB** | **4.5 MB**<br><sub>11 MB unpacked</sub> |
 
 ## What it is
 
@@ -76,6 +76,7 @@ All fields are described in the [output format](docs/events.en.md).
 | **Pause and release (optional)** | Pauses the suspicious program that a service started, while the service goes on. You release or end it, and a released program goes on where it was. See [response and notifications](docs/respond.en.md) |
 | **Notifications (optional)** | Alerts go to Slack, Discord, Telegram or any address that takes JSON, without command lines |
 | **False alarms are remembered (optional)** | Once you say so, the same alert does not come again and nothing is paused for it. You can take it back at any time |
+| **Updates with proof** | The console tells you about a new version. Before it is installed, its image must be proven to come from the public source code, and the old version returns if the new one does not start. See [updates](docs/update.en.md) |
 | **Exceptions** | Known false positives and the reason, in YAML, limited to a chain, command, path or address |
 | **No floods** | The same alert is written at most once a minute, and bursts of alerts are rate-limited, so an attacker cannot bury the log |
 | **Watches itself** | Reports the number of events and of lost events every minute. Events that could not be checked are counted, not hidden |
@@ -207,9 +208,11 @@ Both cgroup v1 and v2 work, with one exception: containers of rootless Podman ge
 ```sh
 git clone https://github.com/and910805/mini-edr
 cd mini-edr
-docker compose up -d --build
+./update.sh                   # downloads the newest release, checks its origin and starts it
 docker logs mini-edr          # "type":"ready" means that it is watching
 ```
+
+This needs `git` and `curl`. To build from source instead, use `docker compose up -d --build`.
 
 Check that it detects something. A Python service runs `id` through a shell:
 
@@ -226,10 +229,18 @@ docker logs -f mini-edr | jq -rf docs/alerts.jq
 
 Without Docker, download the program from [Releases](https://github.com/and910805/mini-edr/releases) and run `./mini-edr -alerts-only` as root (without the option it writes all events). It still watches containers only; those of Docker and Podman are recognised.
 
+### Updates
+
+```sh
+./update.sh             # installs the newest version; --check only asks
+```
+
+The script first checks that the release workflow of this project built the image. If the new version does not start, it puts the old one back. Your changes to `compose.yaml` stay, but earlier alerts in `docker logs` are deleted with the old container, so save them first. mini-edr never installs a new version by itself, but the console tells you about it: see [updates](docs/update.en.md).
+
 ### Pausing and notifications
 
 ```sh
-docker compose -f compose.yaml -f compose.respond.yaml up -d --build
+docker compose -f compose.yaml -f compose.respond.yaml up -d
 docker compose -f compose.yaml -f compose.respond.yaml logs console   # shows the address of the console
 ```
 
@@ -280,7 +291,7 @@ Add options to `command` in [`compose.yaml`](compose.yaml), then apply them with
     volumes: ["./intel:/intel:ro", "./exceptions.yaml:/exceptions.yaml:ro"]
 ```
 
-**IP lists**: `python3 intel/update.py` downloads them, `docker compose restart` loads them. Their providers set the terms of use; check them before commercial use. The lists are not part of this project.
+**IP lists**: `python3 intel/update.py` downloads them, and the sensor uses them within about 15 seconds. Their providers set the terms of use; check them before commercial use. The lists are not part of this project.
 
 **Log systems**: alerts go to standard output, where the usual collectors for container logs (Fluent Bit, Vector, Grafana Alloy and others) pick them up. Set up a notification for three cases: no `stats` for more than two minutes, a rising `lost`, and a repeated `ready`.
 
@@ -312,6 +323,7 @@ Add options to `command` in [`compose.yaml`](compose.yaml), then apply them with
 docker compose build                       # with gofmt, go vet and the unit tests
 python3 test/e2e.py ../cve-repro-2026      # end-to-end test, about a minute
 python3 test/respond.py                    # pausing, notifications and releasing, about two minutes; does not begin while other containers run
+python3 test/update.py                     # updating, refusing unknown origins and going back, about two minutes; needs Linux or WSL
 python3 test/kernels.py                    # 13 kernels of 8 distributions, about three minutes; the first run downloads 670 MB
 ```
 
@@ -321,6 +333,7 @@ The end-to-end test attacks a service with a real vulnerability. It covers ways 
 |---|---|
 | [Detection rules](docs/rules.en.md) | Conditions, severity and what to check for the 29 behaviour rules |
 | [Response and notifications](docs/respond.en.md) | How to pause, release and get messages; limits and security |
+| [Updates](docs/update.en.md) | New versions, the check of their origin, notices, and the IP lists |
 | [Output format](docs/events.en.md) | The meaning of every JSON field |
 | [Attack tests](ATTACK-TESTS.en.md) | The comparison with Falco and Tracee: method, results and limits |
 | [Coverage report](COVERAGE.en.md) | Results and gaps for 70 CVEs |

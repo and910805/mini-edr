@@ -1,3 +1,7 @@
+# settings and secrets of this computer, for docker compose
+.env
+.env.new
+
 *.o
 intel/*.txt
 test/coverage/

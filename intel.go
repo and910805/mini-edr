@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 )
 
 // Feed is one list of bad addresses, a file made by intel/update.py.
@@ -22,9 +23,12 @@ type Intel struct {
 	bits map[int]bool // prefix lengths in use, IPv6 counted from 1000
 }
 
-// LoadIntel reads every *.txt file in dir. A missing folder means no feeds.
+func newIntel() *Intel { return &Intel{nets: map[netip.Prefix]*Feed{}, bits: map[int]bool{}} }
+
+// LoadIntel reads every *.txt file in dir. A missing folder means no feeds. The error names the files that
+// cannot be used; the result holds all others.
 func LoadIntel(dir string) (*Intel, error) {
-	in := &Intel{nets: map[netip.Prefix]*Feed{}, bits: map[int]bool{}}
+	in := newIntel()
 	if dir == "" {
 		return in, nil
 	}
@@ -33,14 +37,89 @@ func LoadIntel(dir string) (*Intel, error) {
 		err = nil
 	}
 	for _, f := range files {
-		if err == nil && strings.HasSuffix(f.Name(), ".txt") {
-			err = in.load(filepath.Join(dir, f.Name()))
+		if !strings.HasSuffix(f.Name(), ".txt") {
+			continue
+		}
+		one := newIntel()
+		if e := one.load(filepath.Join(dir, f.Name())); e != nil {
+			err = errors.Join(err, e)
+			continue
+		}
+		for p, feed := range one.nets {
+			in.add(p, feed)
 		}
 	}
 	if errors.Is(err, fs.ErrPermission) {
-		return nil, fmt.Errorf("%w: the sensor has no right to read files of other users; chmod -R a+rX the folder", err)
+		err = fmt.Errorf("%w: the sensor has no right to read files of other users; chmod -R a+rX the folder", err)
 	}
 	return in, err
+}
+
+// intelWatch loads the lists again when their files have changed, so that a new list needs no restart.
+// It reads them in the background: a list has thousands of lines, and events do not wait.
+type intelWatch struct {
+	dir  string
+	seen string // what the folder looked like when the lists were read
+	last string // and at the last check
+	next chan intelLoaded
+	busy bool
+}
+
+type intelLoaded struct {
+	intel *Intel
+	seen  string
+	err   error
+}
+
+func newIntelWatch(dir string) *intelWatch {
+	seen := listsIn(dir)
+	return &intelWatch{dir: dir, seen: seen, last: seen, next: make(chan intelLoaded, 1)}
+}
+
+// listsIn describes the lists by name, size, and the times of the last change to the text and to the rights.
+func listsIn(dir string) string {
+	var b strings.Builder
+	files, _ := os.ReadDir(dir) // a missing folder holds no lists
+	for _, f := range files {
+		if !strings.HasSuffix(f.Name(), ".txt") {
+			continue
+		}
+		if i, err := os.Stat(filepath.Join(dir, f.Name())); err == nil {
+			fmt.Fprintf(&b, "%s %d %d", f.Name(), i.Size(), i.ModTime().UnixNano())
+			if s, ok := i.Sys().(*syscall.Stat_t); ok {
+				fmt.Fprint(&b, " ", s.Ctim)
+			}
+			b.WriteByte('\n')
+		}
+	}
+	return b.String()
+}
+
+// check returns new lists, if there are any. They are read when nothing has changed since the last check, because
+// somebody may still be writing. A list with a mistake changes nothing: the old ones stay, and err says why.
+func (w *intelWatch) check() (*Intel, error) {
+	if w.dir == "" {
+		return nil, nil
+	}
+	select {
+	case l := <-w.next:
+		w.busy, w.seen = false, l.seen
+		return l.intel, l.err
+	default:
+	}
+	seen := listsIn(w.dir)
+	stable := seen == w.last
+	if w.last = seen; !w.busy && stable && seen != w.seen {
+		w.busy = true
+		go func() {
+			in, err := LoadIntel(w.dir)
+			if err != nil {
+				in = nil
+			}
+			w.next <- intelLoaded{in, seen, err}
+		}()
+	}
+	return nil, nil
 }
 
 func (in *Intel) load(file string) error {

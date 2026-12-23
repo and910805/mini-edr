@@ -21,6 +21,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // The console is a page to decide about alerts, and sends notifications. It runs in a container of its own,
@@ -31,6 +32,8 @@ var webFiles embed.FS
 
 type consoleOptions struct {
 	state, data, listen, address, webhook, format, level, lang string
+
+	updates bool
 }
 
 func console(args []string) error {
@@ -44,6 +47,11 @@ func console(args []string) error {
 	f.StringVar(&o.format, "webhook-format", "", "json, slack, discord or telegram (default: by the host of the URL)")
 	f.StringVar(&o.level, "notify-level", "high", "notify about alerts from this `severity` on: low, medium or high")
 	f.StringVar(&o.lang, "lang", cmp.Or(os.Getenv("MINI_EDR_LANG"), "en"), "language of the notifications: en or zh")
+	on, err := updatesWanted(os.Getenv("MINI_EDR_UPDATE_CHECK"))
+	if err != nil {
+		return err
+	}
+	f.BoolVar(&o.updates, "update-check", on, "ask GitHub once a day for a new version; also MINI_EDR_UPDATE_CHECK")
 	f.Parse(args)
 	if f.NArg() > 0 || severities[1] != o.level && !atLeast(o.level, "low") || o.lang != "en" && o.lang != "zh" {
 		f.Usage()
@@ -58,8 +66,17 @@ func console(args []string) error {
 		return err
 	}
 	c := &consoleServer{consoleOptions: o, saved: saved}
+	var notify func(string)
 	if n != nil {
-		go n.run(c)
+		rows := make(chan noticeRow, 10000)
+		go n.run(c, rows)
+		notify = func(latest string) {
+			rows <- noticeRow{Type: "update", Time: time.Now().UTC().Format(time.RFC3339), Host: c.sensorHost(), Version: latest}
+		}
+	}
+	if o.updates {
+		c.newest = newUpdates(o.data, notify)
+		go c.newest.run()
 	}
 	log.Printf("open %s/#key=%s", strings.TrimSuffix(o.address, "/"), saved.Key)
 	// No limit for writing: the page keeps a request open to get new alerts.
@@ -104,7 +121,8 @@ func (s *consoleState) save() error {
 
 type consoleServer struct {
 	consoleOptions
-	saved *consoleState
+	saved  *consoleState
+	newest *updates // nil if the check is switched off
 }
 
 func (c *consoleServer) handler() http.Handler {
@@ -114,6 +132,7 @@ func (c *consoleServer) handler() http.Handler {
 	}
 	mux.HandleFunc("POST /api/do", c.allowed(c.do))
 	mux.HandleFunc("GET /api/watch", c.allowed(c.watch))
+	mux.HandleFunc("GET /api/version", c.allowed(func(w http.ResponseWriter, r *http.Request) { sendJSON(w, c.newest.info()) }))
 	mux.HandleFunc("GET /api/rules/{lang}", c.allowed(func(w http.ResponseWriter, r *http.Request) {
 		name := "docs/rules.en.md"
 		if r.PathValue("lang") == "zh" {
@@ -182,6 +201,21 @@ func (c *consoleServer) do(w http.ResponseWriter, r *http.Request) {
 	sendJSON(w, a)
 }
 
+// sensorHost asks for the name of the host, for whoever has more than one. It is empty if the sensor does not answer.
+func (c *consoleServer) sensorHost() string {
+	conn, err := c.ask(request{Do: "status"})
+	if err != nil {
+		return ""
+	}
+	defer conn.Close()
+	conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+	var a reply
+	if json.NewDecoder(conn).Decode(&a) != nil || a.Status == nil {
+		return ""
+	}
+	return a.Status.Host
+}
+
 // watch passes on what the sensor says, one JSON object per line.
 func (c *consoleServer) watch(w http.ResponseWriter, r *http.Request) {
 	conn, err := c.ask(request{Do: "watch"})
@@ -242,7 +276,7 @@ type notice struct {
 }
 
 type noticeRow struct {
-	Type      string `json:"type"` // alert or response
+	Type      string `json:"type"` // alert, response or update
 	Time      string `json:"time"`
 	Host      string `json:"host"`
 	Rule      string `json:"rule,omitempty"`
@@ -256,6 +290,7 @@ type noticeRow struct {
 	Held      int    `json:"processes_held,omitempty"`
 	By        string `json:"by,omitempty"`
 	Message   string `json:"message,omitempty"`
+	Version   string `json:"version,omitempty"` // the new one, for an update
 }
 
 const maxNoticeRows = 10
@@ -304,8 +339,7 @@ func (n *notifier) wants(r noticeRow) bool {
 }
 
 // run reads from the sensor, and starts again when the connection ends.
-func (n *notifier) run(c *consoleServer) {
-	rows := make(chan noticeRow, 10000)
+func (n *notifier) run(c *consoleServer, rows chan noticeRow) {
 	go n.send(rows)
 	for {
 		if err := n.read(c, rows); err != nil {
@@ -353,7 +387,7 @@ func (n *notifier) send(rows <-chan noticeRow) {
 		for end := time.After(n.wait); end != nil; {
 			select {
 			case r := <-rows:
-				if len(batch) < maxNoticeRows {
+				if len(batch) < maxNoticeRows || r.Type == "update" { // that one comes once
 					batch = append(batch, r)
 				} else {
 					more++
@@ -376,8 +410,8 @@ func (n *notifier) send(rows <-chan noticeRow) {
 }
 
 var noticeWords = map[string]map[string]string{
-	"en": {"paused": "PAUSED until you decide", "resumed": "resumed by somebody else, paused again", "skipped": "NOT paused", "failed": "pausing FAILED", "more": "and %d more", "decide": "Decide", "in": "in", "on": "on", "processes": "processes"},
-	"zh": {"paused": "已暫停，等你決定", "resumed": "被其他程式恢復執行，已再次暫停", "skipped": "未暫停", "failed": "暫停失敗", "more": "另有 %d 則", "decide": "查看並決定", "in": "容器", "on": "主機", "processes": "個程序",
+	"en": {"paused": "PAUSED until you decide", "resumed": "resumed by somebody else, paused again", "skipped": "NOT paused", "failed": "pausing FAILED", "more": "and %d more", "decide": "Decide", "in": "in", "on": "on", "processes": "processes", "update": "mini-edr %s is available (%s runs %s): %s"},
+	"zh": {"paused": "已暫停，等你決定", "resumed": "被其他程式恢復執行，已再次暫停", "skipped": "未暫停", "failed": "暫停失敗", "more": "另有 %d 則", "decide": "查看並決定", "in": "容器", "on": "主機", "processes": "個程序", "update": "mini-edr 有新版 %s（%s 目前是 %s）：%s",
 		errService.Error(): "告警對象是服務本身，只能暫停整個容器", errGone.Error(): "程式已經結束"},
 }
 
@@ -386,9 +420,14 @@ var noticeWords = map[string]map[string]string{
 func (n *notifier) body(rows []noticeRow, more int) []byte {
 	words := noticeWords[n.lang]
 	var lines []string
+	update := ""
 	for i, r := range rows {
 		reason, chain := shorten(printable(r.Reason), 300), shorten(printable(r.Chain), 200)
 		rows[i].Reason, rows[i].Chain = reason, chain
+		if r.Type == "update" { // not a part of the text, where Discord does not make links
+			update = "\n" + fmt.Sprintf(words["update"], r.Version, cmp.Or(printable(r.Host), "mini-edr"), version, releasePage(r.Version))
+			continue
+		}
 		if r.Type == "alert" {
 			lines = append(lines, fmt.Sprintf("[%s] %s %s", r.Severity, r.Rule, reason), fmt.Sprintf("    %s | %s %s | %s %s", chain, words["in"], r.Container, words["on"], printable(r.Host)))
 			continue
@@ -408,14 +447,19 @@ func (n *notifier) body(rows []noticeRow, more int) []byte {
 	if more > 0 {
 		lines = append(lines, fmt.Sprintf(words["more"], more))
 	}
-	text := strings.Join(lines, "\n")
-	link := "\n" + words["decide"] + ": " + n.address
+	text, link := strings.Join(lines, "\n"), strings.TrimPrefix(update, "\n")
+	if text != "" {
+		link = "\n" + words["decide"] + ": " + n.address + update
+	}
 	var v any
 	switch n.format {
 	case "slack":
-		v = map[string]any{"text": strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;").Replace(text) + link, "mrkdwn": false, "unfurl_links": false}
+		v = map[string]any{"text": strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;").Replace(text + link), "mrkdwn": false, "unfurl_links": false}
 	case "discord": // 2,000 characters at most
-		v = map[string]any{"content": "```\n" + shorten(strings.ReplaceAll(text, "```", "'''"), 1800) + "\n```" + link, "allowed_mentions": map[string]any{"parse": []string{}}}
+		if text != "" {
+			text = "```\n" + shorten(strings.ReplaceAll(text, "```", "'''"), max(0, 1980-utf8.RuneCountInString(link))) + "\n```"
+		}
+		v = map[string]any{"content": text + link, "allowed_mentions": map[string]any{"parse": []string{}}}
 	case "telegram": // 4,096 at most; the chat is a part of the URL
 		v = map[string]any{"text": shorten(text, 3800) + link, "disable_web_page_preview": true}
 	default:

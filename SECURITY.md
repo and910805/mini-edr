@@ -11,6 +11,7 @@
 - 本專案聲明可偵測的手法，只要稍加變化就不會觸發告警。
 - 沒有金鑰的人能使用主控台，或受監看的容器能存取控制用的 socket、放行自己的程式、暫停其他容器。
 - 告警中的文字（命令列、檔名）能在主控台執行程式碼。
+- `update.sh` 會安裝不是由本專案的發布流程建置的映像檔，或與映像檔不同提交的檔案。
 
 [README 的已知限制](README.md#已知限制)不屬於漏洞，但歡迎以一般 issue 討論改善方式。
 
@@ -27,6 +28,7 @@ These are security problems:
 - A simple variation of a technique that this project says it detects goes unnoticed.
 - Somebody without the key can use the console, or a watched container can reach the control socket, release its own programs or pause other containers.
 - Text in alerts (command lines, file names) can run code in the console.
+- `update.sh` installs an image that the release workflow of this project did not build, or files from another commit than the image.
 
 The [known limits in the README](README.en.md#known-limits) are not vulnerabilities; ideas for them are welcome as normal issues.
 

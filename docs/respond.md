@@ -11,7 +11,7 @@
 ## 啟用
 
 ```sh
-docker compose -f compose.yaml -f compose.respond.yaml up -d --build
+docker compose -f compose.yaml -f compose.respond.yaml up -d
 docker compose -f compose.yaml -f compose.respond.yaml logs console   # 顯示主控台的網址，內含金鑰
 ```
 
@@ -22,7 +22,7 @@ docker compose -f compose.yaml -f compose.respond.yaml logs console   # 顯示�
 | 容器 | 權限 | 網路 |
 |---|---|---|
 | 感測器 | 除了 `BPF` 與 `PERFMON`，另需 `KILL`，用來暫停其他使用者的程式 | 無 |
-| 主控台 | 無，以一般使用者執行 | 只有主控台與通知使用 |
+| 主控台 | 無，以一般使用者執行 | 用於主控台、通知，以及[查詢新版](update.md#新版通知) |
 
 兩者只透過一個 socket 溝通，因此有網路的部分沒有權限，有權限的部分沒有網路。
 
@@ -85,7 +85,7 @@ MINI_EDR_LANG=zh
 | Telegram | `https://api.telegram.org/bot<權杖>/sendMessage?chat_id=<對話>` | 自動辨識 |
 | 其他 | 任何接受 JSON 的網址 | `text`、`url` 與 `alerts` |
 
-格式依各服務公開的文件撰寫，並以本機的接收程式測試，**沒有實際送到 Slack、Discord 或 Telegram**。
+格式依各服務公開的文件撰寫，並以本機的接收程式測試，**沒有實際送到 Slack、Discord 或 Telegram**。v0.3.0 的映像檔缺少 CA 憑證，無法送到 `https` 網址；v0.4.0 已修正。
 
 - 通知 `high` 以上的告警，以及自動暫停、沒有暫停與再次暫停。可用 `-notify-level` 調整等級。
 - 兩秒內的告警合併成一則，兩則之間至少間隔十秒。
@@ -162,6 +162,7 @@ docker exec mini-edr /mini-edr ctl status
 | `-notify-level low\|medium\|high` | 通知的最低等級，預設 `high` |
 | `-webhook-format 格式` | `json`、`slack`、`discord` 或 `telegram`；預設依網址判斷 |
 | `-lang en\|zh` | 通知的語言，也可用 `MINI_EDR_LANG` 設定 |
+| `-update-check=false` | 不向 GitHub 查詢新版，也可用 `MINI_EDR_UPDATE_CHECK=false` 設定，見[更新](update.md#新版通知) |
 | `-state`、`-data` | 感測器的狀態資料夾，以及主控台自己的資料夾 |
 
 不使用 Docker 時，以同一個執行檔啟動兩者：

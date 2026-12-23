@@ -3,7 +3,7 @@ services:
     build:
       context: .
       args: ["VERSION=${VERSION:-dev}"]
-    image: mini-edr
+    image: ${MINI_EDR_IMAGE:-mini-edr} # built here, or the ready-made one that update.sh writes into .env
     container_name: mini-edr
     command: [-alerts-only]
     restart: unless-stopped

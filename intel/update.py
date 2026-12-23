@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Download the IP blocklists that mini-edr compares connections with.
 
-Writes one text file per feed next to this script. Run it daily if possible, then
-restart the sensor. The lists are not part of this project: check each provider's
+Writes one text file per feed next to this script. Run it daily if possible; the
+sensor loads new lists by itself. The lists are not part of this project: check each provider's
 terms before you share them or use them commercially.
 """
 import datetime, ipaddress, json, sys, urllib.request

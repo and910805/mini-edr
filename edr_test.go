@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/netip"
@@ -529,6 +530,31 @@ func TestOutput(t *testing.T) {
 		`"exe":"/bin/sh","script":"/srv/x.sh","args":["/bin/sh","x.sh","\u001b[2J<"],"cwd":"/srv","parent_args":["node","s.js"]}` + "\n"
 	if b.String() != want {
 		t.Errorf("got  %s\nwant %s", b.String(), want)
+	}
+}
+
+// Two embedded types with the same field name would make both disappear without an error.
+func TestReadyAndStats(t *testing.T) {
+	var b strings.Builder
+	o := NewOutput(&b, "h")
+	for _, r := range []record{{Type: "ready", Ready: &Ready{}, Intel: new(0)}, {Type: "stats", Stats: &Stats{}, Intel: new(7)}} {
+		if err := o.write(r, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	o.w.Flush()
+	lines := strings.Split(b.String(), "\n")
+	for i, fields := range [][]string{{"schema", "version", "kernel", "sigma_rules", "sigma_commit", "intel_entries", "exceptions"},
+		{"events", "lost", "alerts", "suppressed", "repeated", "rate_limited", "processes", "uptime_s", "intel_entries"}} {
+		var got map[string]any
+		if err := json.Unmarshal([]byte(lines[i]), &got); err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range fields {
+			if _, ok := got[f]; !ok {
+				t.Errorf("%s is missing in %s", f, lines[i])
+			}
+		}
 	}
 }
 

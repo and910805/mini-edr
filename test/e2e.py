@@ -5,7 +5,7 @@ Usage: python3 test/e2e.py [path to cve-repro-2026]
 Each case runs in its own container without network. Whether the attack worked is
 checked with a marker file, independently of what the sensor reports.
 """
-import collections, json, re, subprocess, sys, tempfile, time
+import collections, json, os, re, subprocess, sys, tempfile, time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -218,6 +218,34 @@ def overload():
     return good
 
 
+def new_lists():
+    """An address that is added to the IP lists while the sensor runs raises an alert, without a restart."""
+    sensor, service = f"{RUN}-lists", f"{RUN}-caller"
+    code = "import socket, time\nwhile True:\n s = socket.socket(); s.setblocking(False); s.connect_ex(('203.0.113.9', 443)); s.close(); time.sleep(0.5)"
+    with tempfile.TemporaryDirectory() as tmp:
+        os.chmod(tmp, 0o755)
+        (Path(tmp) / "a.txt").write_text("192.0.2.1\n")
+        try:
+            start(sensor, "-v", f"{tmp}:/lists:ro", "mini-edr", "-alerts-only", "-intel", "/lists")
+            docker("run", "-d", "--name", service, "--network", "none", PYTHON, "python3", "-c", code)
+            time.sleep(3)
+            hits = lambda: [r for r in records(sensor) if r.get("rule") == R9[:7]]
+            before, t = len(hits()), time.time()
+            (Path(tmp) / "new.tmp").write_text("# name: new\n# severity: high\n203.0.113.0/24\n")
+            (Path(tmp) / "new.tmp").rename(Path(tmp) / "new.txt")  # as intel/update.py does
+            while not hits() and time.time() - t < 45:
+                time.sleep(1)
+            t, after = time.time() - t, hits()
+            docker("stop", sensor)
+            log = records(sensor)
+        finally:
+            docker("rm", "-f", "-v", sensor, service, check=False)
+    entries = [r.get("intel_entries") for r in log if r["type"] in ("ready", "stats")]
+    good = before == 0 and len(after) > 0 and after[0]["severity"] == "high" and entries[0] == 1 and entries[-1] == 2
+    print(f"new IP list: used after {t:.0f} s{'' if good else f'   <-- unexpected: {before} alerts before, {len(after)} after, entries {entries}'}")
+    return good
+
+
 def full_disk():
     """The sensor must end with an error when nobody can read what it writes."""
     name, source = f"{RUN}-full", f"{RUN}-program"
@@ -350,7 +378,9 @@ def main():
     names = [r["exe"] for r in log if r["type"] == "exec" and not r["exe"].startswith("/")]
     ok &= not names
     print(f"{log[-1]['events']} events, {log[-1]['lost']} lost, {log[-1]['alerts']} alerts and {log[-1]['repeated']} repetitions; programs without a full path: {names or 'none'}")
-    ok &= all([overload(), full_disk(), terminal()])
+    with ThreadPoolExecutor() as ex:
+        others = [ex.submit(f) for f in (overload, new_lists, full_disk, terminal)]
+        ok &= all([x.result() for x in others])
     print("[PASS]" if ok else "[FAIL]")
     return 0 if ok else 1
 

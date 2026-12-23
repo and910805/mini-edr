@@ -57,6 +57,8 @@ type record struct {
 
 	Shortened bool `json:"shortened,omitempty"` // see maxLine
 
+	Intel *int `json:"intel_entries,omitempty"` // in ready and stats: encoding/json leaves out a name that two embedded types have
+
 	*Ready
 	*Stats
 	*Response
@@ -70,7 +72,6 @@ type Ready struct {
 	Rules      int      `json:"sigma_rules"`
 	Skipped    []string `json:"sigma_skipped,omitempty"`
 	Commit     string   `json:"sigma_commit"`
-	Intel      int      `json:"intel_entries"`
 	Exceptions int      `json:"exceptions"`
 	Services   []string `json:"services,omitempty"` // from -services
 	Disabled   []string `json:"disabled,omitempty"` // events that this kernel cannot report

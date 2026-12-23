@@ -43,6 +43,7 @@ jobs:
       - run: docker compose build
       - run: python3 test/e2e.py labs
       - run: python3 test/respond.py
+      - run: python3 test/update.py
       - name: Containers of Podman are recognised
         run: |
           docker build --target release -o dist .

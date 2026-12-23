@@ -10,13 +10,14 @@ services:
 
   # A container of its own: it can be reached and sends notifications, but has no permissions and sees no other program.
   console:
-    image: mini-edr
+    image: ${MINI_EDR_IMAGE:-mini-edr}
     container_name: mini-edr-console
     depends_on: [mini-edr]
     command: [console]
     environment: # from the environment, or a file named .env
       MINI_EDR_WEBHOOK: ${MINI_EDR_WEBHOOK:-} # for notifications; empty for none
       MINI_EDR_LANG: ${MINI_EDR_LANG:-en} # their language: en or zh
+      MINI_EDR_UPDATE_CHECK: ${MINI_EDR_UPDATE_CHECK:-true} # ask GitHub once a day for a new version; false for never
     restart: unless-stopped
     user: "65532:65532"
     ports: ["127.0.0.1:8470:8470"] # only from this computer

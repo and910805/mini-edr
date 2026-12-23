@@ -24,6 +24,7 @@ header { background: var(--surface); border-bottom: 1px solid var(--line); posit
 #state::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); margin-right: 8px; }
 #state.off::before { background: var(--high); }
 main { padding-top: 28px; padding-bottom: 60px; }
+#update { background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 8px; padding: 10px 16px; margin: 0 0 28px; }
 section { margin-bottom: 44px; }
 h1, h2 { font-size: 20px; line-height: 1.35; margin: 0 0 6px; text-wrap: balance; }
 h2 { font-size: 17px; }

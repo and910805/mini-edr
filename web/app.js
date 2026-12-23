@@ -17,6 +17,7 @@ const T = {
     scope: { program: 'program', container: 'whole container' }, byUser: 'paused by you', all: 'all', times: 'times',
     done: { paused: 'paused', released: 'released', killed: 'ended by you', ended: 'has ended by itself', resumed: 'was resumed by somebody else and paused again', skipped: 'was not paused', failed: 'could not be paused', allowed: 'called a false alarm', forgotten: 'exception removed' },
     notifyOn: 'Notify me here', notifyActive: 'Notifications on', notifyDenied: 'Notifications blocked by the browser', wrongKey: 'This key is not valid any more. Take the new address from the log of the console.',
+    update: (v) => `mini-edr ${v.latest} is available; this is ${v.version}. `, changes: 'What is new', updateHow: '. To install it, run this in the folder of mini-edr: ',
     rule: 'Description of the Sigma rule', messages: {},
   },
   zh: {
@@ -34,6 +35,7 @@ const T = {
     scope: { program: '程式', container: '整個容器' }, byUser: '由你暫停', all: '全部', times: '次',
     done: { paused: '已暫停', released: '已放行', killed: '已由你終止', ended: '已自行結束', resumed: '被其他程式恢復執行，已再次暫停', skipped: '沒有暫停', failed: '無法暫停', allowed: '已標為誤報', forgotten: '已移除例外' },
     notifyOn: '開啟桌面通知', notifyActive: '桌面通知已開啟', notifyDenied: '瀏覽器封鎖了通知', wrongKey: '金鑰已失效，請從主控台的紀錄取得新的網址。',
+    update: (v) => `mini-edr 有新版 ${v.latest}，目前是 ${v.version}。`, changes: '查看變更', updateHow: '。要安裝時，在 mini-edr 資料夾執行：',
     rule: 'Sigma 規則說明', messages: {
       'the alert is about the service itself; only its whole container can be paused': '告警對象是服務本身，只能暫停整個容器', 'the process has ended': '程式已經結束',
       'the sensor does not answer': '感測器沒有回應', 'the command line is too long to recognise it again; allow similar ones': '命令列太長，無法辨識是否相同；請勾選「類似的也算」',
@@ -47,7 +49,7 @@ const store = { get: (k) => { try { return localStorage.getItem(k); } catch { re
 let lang = store.get('lang') || (navigator.language.startsWith('zh') ? 'zh' : 'en');
 let t = T[lang];
 let key = store.get('key');
-let status = null, rules = {}, connected = false;
+let status = null, rules = {}, connected = false, version = null;
 let groups = new Map(), byID = new Map(), past = [], filter = 'high', head = null;
 const MAX = 1000;
 
@@ -118,6 +120,7 @@ async function watch() {
     try {
       const r = await call('/api/watch');
       if (!r.ok) throw new Error();
+      askVersion(); // it may be another one than before
       groups = new Map(); byID = new Map(); past = []; head = null;
       let rest = '';
       const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
@@ -301,6 +304,18 @@ function inline(s) {
     x.startsWith('**') ? el('strong', {}, ...inline(x.slice(2, -2))) : x.startsWith('`') ? el('code', {}, x.slice(1, -1)) : x.startsWith('[') ? x.slice(1, x.indexOf(']')) : x.replaceAll('\\|', '|'));
 }
 
+// --- new versions -----------------------------------------------------------------------
+
+async function askVersion() {
+  if (key) try { version = await (await call('/api/version')).json(); } catch { /* asked again in an hour */ }
+  showVersion();
+}
+function showVersion() {
+  $('update').hidden = !(key && version && version.latest);
+  if (version && version.latest) $('update').replaceChildren(t.update(version), el('a', { href: version.page, target: '_blank', rel: 'noopener noreferrer' }, t.changes), t.updateHow, el('code', {}, './update.sh'));
+}
+setInterval(askVersion, 3600e3);
+
 // --- start ------------------------------------------------------------------------------
 
 async function language() {
@@ -310,20 +325,20 @@ async function language() {
   $('lang').textContent = t.other;
   showNotify();
   if (key) try { rules = await (await call('/api/rules/' + lang)).json(); } catch { rules = {}; }
-  showStatus(); showAlerts(); showLog();
+  showStatus(); showAlerts(); showLog(); showVersion();
 }
 
 function login(wrong) {
   key = null;
   store.set('key', '');
-  $('page').hidden = true; $('login').hidden = false;
+  $('page').hidden = true; $('login').hidden = false; $('update').hidden = true;
   $('state').textContent = wrong ? t.wrongKey : '';
 }
 
 function start() {
   $('login').hidden = !!key; $('page').hidden = !key;
   language();
-  if (key) { refresh(); watch(); }
+  if (key) { refresh(); watch(); askVersion(); }
 }
 
 $('lang').addEventListener('click', () => { lang = lang === 'zh' ? 'en' : 'zh'; store.set('lang', lang); language(); });

@@ -5,7 +5,7 @@
 <a href="https://github.com/and910805/mini-edr/releases"><img alt="Release" src="https://img.shields.io/github/v/release/and910805/mini-edr"></a>
 <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue"></a>
 </p>
-<p align="center"><b>中文</b>｜<a href="README.en.md">English</a>｜<a href="#快速開始">快速開始</a>｜<a href="docs/rules.md">偵測規則</a>｜<a href="docs/respond.md">處置與通知</a>｜<a href="ATTACK-TESTS.md">實測與比較</a></p>
+<p align="center"><b>中文</b>｜<a href="README.en.md">English</a>｜<a href="#快速開始">快速開始</a>｜<a href="docs/rules.md">偵測規則</a>｜<a href="docs/respond.md">處置與通知</a>｜<a href="docs/update.md">更新</a>｜<a href="ATTACK-TESTS.md">實測與比較</a></p>
 
 ![一次實際攻擊的告警：程式碼注入後執行探查命令、讀取密碼檔、寫入程式檔、執行放入的程式、連線到雲端 metadata 服務](docs/alerts.svg)
 
@@ -13,7 +13,7 @@
 
 | 偵測規則 | 攻擊偵測率 | 誤報 | 記憶體 | 映像檔 |
 |:---:|:---:|:---:|:---:|:---:|
-| **160 條** | **74%**<br><sub>175 項未看過的 Atomic Red Team 測試</sub> | **15%**<br><sub>20 個未看過的正常程式，沒有「高」級</sub> | **29 MiB** | **4.4 MB**<br><sub>解壓縮後 11 MB</sub> |
+| **160 條** | **74%**<br><sub>175 項未看過的 Atomic Red Team 測試</sub> | **15%**<br><sub>20 個未看過的正常程式，沒有「高」級</sub> | **29 MiB** | **4.5 MB**<br><sub>解壓縮後 11 MB</sub> |
 
 ## 產品介紹
 
@@ -76,6 +76,7 @@
 | **暫停與放行（選用）** | 暫停服務啟動的可疑程式，服務本身繼續運作。由你決定放行或終止，被暫停的程式放行後從原處繼續。見[處置與通知](docs/respond.md) |
 | **通知（選用）** | 將告警送到 Slack、Discord、Telegram 或任何接受 JSON 的網址，內容不含命令列 |
 | **記住誤報（選用）** | 確認是誤報後，相同的告警不再出現，也不再暫停；隨時可以移除 |
+| **可驗證的更新** | 主控台會提醒有新版。更新前先確認映像檔由公開的原始碼建置，新版無法啟動時還原為舊版。見[更新](docs/update.md) |
 | **例外清單** | 以 YAML 記錄已知誤報與原因，可限定啟動關係、命令、路徑或位址 |
 | **告警控管** | 相同告警一分鐘內只輸出一次；大量告警會限流，避免攻擊者淹沒日誌 |
 | **自我監控** | 每分鐘輸出事件數與遺失數。來不及檢查的事件會計數，不會隱藏 |
@@ -207,9 +208,11 @@ cgroup v1 與 v2 都支援；唯一的例外是 cgroup v1 上的 rootless Podman
 ```sh
 git clone https://github.com/and910805/mini-edr
 cd mini-edr
-docker compose up -d --build
+./update.sh                   # 下載最新的正式版，驗證來源後啟動
 docker logs mini-edr          # 出現 "type":"ready" 表示已開始監看
 ```
+
+需要 `git` 與 `curl`。要自行從原始碼建置時，改用 `docker compose up -d --build`。
 
 確認偵測有效：讓一個 Python 服務經由 shell 執行 `id`。
 
@@ -226,10 +229,18 @@ docker logs -f mini-edr | jq -rf docs/alerts.jq
 
 不使用 Docker 時，可從 [Releases](https://github.com/and910805/mini-edr/releases) 下載執行檔，以 root 執行 `./mini-edr -alerts-only`（不加此選項會輸出所有事件）。它仍然只監看容器，Docker 與 Podman 的容器都能辨識。
 
+### 更新
+
+```sh
+./update.sh             # 安裝最新版；--check 只查詢
+```
+
+指令稿先驗證映像檔確實由本專案的發布流程建置，再更新；新版無法啟動時還原為舊版。你對 `compose.yaml` 的修改會保留，但 `docker logs` 中較早的告警會隨舊容器刪除，請先保存。mini-edr 不會自行安裝新版，但主控台會提醒你，見[更新](docs/update.md)。
+
 ### 啟用暫停與通知
 
 ```sh
-docker compose -f compose.yaml -f compose.respond.yaml up -d --build
+docker compose -f compose.yaml -f compose.respond.yaml up -d
 docker compose -f compose.yaml -f compose.respond.yaml logs console   # 顯示主控台的網址
 ```
 
@@ -280,7 +291,7 @@ docker compose -f compose.yaml -f compose.respond.yaml logs console   # 顯示�
     volumes: ["./intel:/intel:ro", "./exceptions.yaml:/exceptions.yaml:ro"]
 ```
 
-**IP 情資**：執行 `python3 intel/update.py` 下載清單，再以 `docker compose restart` 重新載入。清單的使用條件由各提供者訂定，商業使用前請先確認；清單不隨本專案散布。
+**IP 情資**：執行 `python3 intel/update.py` 下載清單，感測器約 15 秒內自動載入。清單的使用條件由各提供者訂定，商業使用前請先確認；清單不隨本專案散布。
 
 **接上日誌系統**：告警輸出到標準輸出，現有的容器日誌收集工具（Fluent Bit、Vector、Grafana Alloy 等）可直接讀取。建議對三種狀況設定通知：超過兩分鐘沒有收到 `stats`、`lost` 增加、`ready` 重複出現。
 
@@ -312,6 +323,7 @@ docker compose -f compose.yaml -f compose.respond.yaml logs console   # 顯示�
 docker compose build                       # 含 gofmt、go vet 與單元測試
 python3 test/e2e.py ../cve-repro-2026      # 端對端測試，約一分鐘
 python3 test/respond.py                    # 暫停、通知與放行，約兩分鐘；有其他容器在執行時不會開始
+python3 test/update.py                     # 更新、拒絕來源不明的版本與還原，約兩分鐘；需要 Linux 或 WSL
 python3 test/kernels.py                    # 13 個發行版核心，約三分鐘；第一次下載約 670 MB
 ```
 
@@ -321,6 +333,7 @@ python3 test/kernels.py                    # 13 個發行版核心，約三分�
 |---|---|
 | [偵測規則](docs/rules.md) | 29 條行為規則的條件、等級與查證方向 |
 | [處置與通知](docs/respond.md) | 暫停、放行、通知與主控台的使用方式、限制與安全性 |
+| [更新](docs/update.md) | 安裝新版、驗證來源、新版通知與 IP 情資 |
 | [輸出格式](docs/events.md) | 每個 JSON 欄位的意義 |
 | [攻擊工具實測](ATTACK-TESTS.md) | 與 Falco、Tracee 的比較：方法、結果與限制 |
 | [涵蓋率報告](COVERAGE.md) | 70 個 CVE 的結果與缺口 |

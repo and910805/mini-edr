@@ -11,7 +11,7 @@ All of this is off by default. Without it, mini-edr only watches and does not to
 ## Switch it on
 
 ```sh
-docker compose -f compose.yaml -f compose.respond.yaml up -d --build
+docker compose -f compose.yaml -f compose.respond.yaml up -d
 docker compose -f compose.yaml -f compose.respond.yaml logs console   # shows the address of the console, with its key
 ```
 
@@ -22,7 +22,7 @@ The console can only be opened from the same computer. From another one, forward
 | Container | Rights | Network |
 |---|---|---|
 | Sensor | `KILL` in addition to `BPF` and `PERFMON`, to pause programs of other users | none |
-| Console | none; runs as a normal user | for the console and notifications only |
+| Console | none; runs as a normal user | for the console, notifications and the [question for new versions](update.en.md#notices-about-new-versions) |
 
 They share nothing but a socket. The part with a network has no rights, and the part with rights has no network.
 
@@ -85,7 +85,7 @@ MINI_EDR_LANG=en
 | Telegram | `https://api.telegram.org/bot<token>/sendMessage?chat_id=<chat>` | recognised |
 | Others | any address that takes JSON | `text`, `url` and `alerts` |
 
-The formats follow the public documentation of these services and were tested with a local receiver. **Nothing was actually sent to Slack, Discord or Telegram.**
+The formats follow the public documentation of these services and were tested with a local receiver. **Nothing was actually sent to Slack, Discord or Telegram.** The image of v0.3.0 has no CA certificates and cannot send to `https` addresses; v0.4.0 fixes that.
 
 - You are notified about alerts of severity `high` and above, and when something was paused automatically, was not paused, or was paused again. `-notify-level` changes the severity.
 - Alerts within two seconds come as one message. There are at least ten seconds between two messages.
@@ -162,6 +162,7 @@ Console (`mini-edr console`):
 | `-notify-level low\|medium\|high` | from which severity on you are notified; `high` by default |
 | `-webhook-format format` | `json`, `slack`, `discord` or `telegram`; by default taken from the address |
 | `-lang en\|zh` | language of the messages; `MINI_EDR_LANG` does the same |
+| `-update-check=false` | do not ask GitHub for new versions; `MINI_EDR_UPDATE_CHECK=false` does the same, see [updates](update.en.md#notices-about-new-versions) |
 | `-state`, `-data` | the state folder of the sensor, and a folder of its own |
 
 Without Docker, the same program does both:

@@ -125,6 +125,7 @@ All numbers count from the start.
 | `skipped_by_kernel` | how often the kernel skipped an eBPF program because it was still running on that CPU. Happens when an interrupt gets in between; usually zero |
 | `processes` | processes known at the moment |
 | `uptime_s` | running time in seconds |
+| `intel_entries` | entries in the IP lists now in use; changes when the lists do |
 
 Once an eighth of the buffer is waiting, each container may add 2,000 program starts and 2,000 other events per second; the rest counts as lost. A flood from one container therefore does not hide what others do.
 
