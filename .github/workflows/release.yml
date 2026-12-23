@@ -23,7 +23,7 @@ jobs:
             docker build --platform "linux/$arch" --build-arg "VERSION=${GITHUB_REF_NAME#v}" --target release -o dist .
             [ "$arch" != amd64 ] || test "$(dist/mini-edr -version | cut -d' ' -f2)" = "${GITHUB_REF_NAME#v}"
             name=mini-edr-${GITHUB_REF_NAME#v}-linux-$arch
-            mv dist "$name" && cp --parents ./*.md LICENSE exceptions.example.yaml docs/*.md docs/*.svg docs/alerts.jq intel/update.py "$name"
+            mv dist "$name" && cp --parents ./*.md LICENSE exceptions.example.yaml docs/*.md docs/*.svg docs/*.jpg docs/alerts.jq intel/update.py "$name"
             tar czf "$name.tar.gz" --owner=0 --group=0 "$name"
             sha256sum "$name.tar.gz" > "$name.tar.gz.sha256"
           done
