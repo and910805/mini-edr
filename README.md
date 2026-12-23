@@ -195,7 +195,7 @@
 | x86-64 或 ARM64 | `uname -m` |
 | Docker 23.0 以上，含 Compose | `docker version`；較舊的版本見[支援的系統](#支援的系統) |
 
-cgroup v1 與 v2 都支援。各發行版的實測結果見[支援的系統](#支援的系統)。
+cgroup v1 與 v2 都支援；唯一的例外是 cgroup v1 上的 rootless Podman，它的容器沒有自己的 cgroup，無法辨識，請改用 cgroup v2、以 root 執行的 Podman，或 `-host`。各發行版的實測結果見[支援的系統](#支援的系統)。
 
 ```sh
 git clone https://github.com/and910805/mini-edr
@@ -228,7 +228,7 @@ docker logs -f mini-edr | jq -rf docs/alerts.jq
 | Rocky Linux 8.10（與 RHEL 8.10、AlmaLinux 8.10 同源） | 4.18 | 通過（cgroup v1、v2、混合） | 未測試 |
 | Debian 11 | 5.10 | 通過（cgroup v1、v2） | 通過 ¹ |
 | Rocky Linux 9（與 RHEL 9、AlmaLinux 9 同源） | 5.14 | 通過（cgroup v1、v2） | 通過 |
-| Ubuntu 22.04 | 5.15 | 通過（cgroup v1、v2、混合） | 通過 |
+| Ubuntu 22.04 | 5.15 | 通過（cgroup v1、v2、混合） | 通過 ² |
 | Debian 12 | 6.1 | 通過 | 通過 ¹ |
 | openSUSE Leap 15.6 | 6.4 | 通過（cgroup v1、v2） | 未測試 |
 | Ubuntu 24.04 | 6.8 | 通過 | 未測試 |
@@ -240,7 +240,9 @@ docker logs -f mini-edr | jq -rf docs/alerts.jq
 
 ¹ Debian 的 ARM64 版在核心 6.4 之前還需要 `SYS_ADMIN`：在 `compose.yaml` 的 `cap_add` 加入，或在主機設定 `kernel.perf_event_paranoid=2`。
 
-**不支援**：核心沒有 BTF 或版本過舊的系統，例如 RHEL 7、CentOS 7、RHEL 8.0 到 8.2，以及使用原始 5.4 核心的 Ubuntu 20.04（它的 HWE 5.15 核心符合條件，但沒有實測）。32 位元系統也不支援。
+² 測試的核心是 5.15.0-217。較舊的 5.15.0-170 之前需要與 ¹ 相同的設定（依 Ubuntu 的更新紀錄，沒有實測）。
+
+**不支援**：核心沒有 BTF 或版本過舊的系統，例如 RHEL 7、CentOS 7、RHEL 8.0 到 8.2，以及使用原始 5.4 核心的 Ubuntu 20.04（它的 HWE 5.15 核心符合條件，但沒有實測）。32 位元系統也不支援。RHEL 8.3 到 8.9 沒有實測，請更新到 8.10。
 
 ## 設定
 

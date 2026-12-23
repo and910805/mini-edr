@@ -83,7 +83,7 @@ def fetch(kernel):
         return problem
     # The package is data: only the kernel is taken out, in a container without network.
     script = """set -e; cd /tmp; bsdtar -xf "/pkg/$1"; for d in data.tar*; do [ ! -e "$d" ] || bsdtar -xf "$d"; done
-f=$(find . -type f \\( -name 'vmlinuz*' -o -name 'Image*' \\) ! -name '*.hmac' | head -1); cp "$f" "/store/$2"; """
+f=$(find . -type f \\( -name 'vmlinuz*' -o -name 'Image*' \\) ! -name '*.hmac' | head -1); install -m 644 "$f" "/store/$2" """
     docker("run", "--rm", "--network", "none", "-v", f"{package.parent}:/pkg:ro", "-v", f"{STORE}:/store", QEMU, "sh", "-c", script, "sh", package.name, image.name)
     package.unlink()
     return None

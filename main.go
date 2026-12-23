@@ -242,7 +242,7 @@ func (h hook) attach(p *ebpf.Program) (link.Link, error) {
 	if h.kprobe {
 		l, err := link.Kprobe(h.function, p, nil)
 		if errors.Is(err, os.ErrPermission) {
-			err = fmt.Errorf("Debian on ARM64 before Linux 6.4 also needs CAP_SYS_ADMIN, or the setting kernel.perf_event_paranoid=2 on the host: %w", err)
+			err = fmt.Errorf("on ARM64, Debian before Linux 6.4 and Ubuntu 22.04 before kernel 5.15.0-170 also need CAP_SYS_ADMIN, or the setting kernel.perf_event_paranoid=2 on the host: %w", err)
 		}
 		return l, err
 	}
@@ -313,9 +313,6 @@ func load() (coll *ebpf.Collection, hooks []hook, disabled []string, err error) 
 		list = "list_tasks_old"
 	}
 	wanted, kprobes := map[string]bool{list: true}, !hasFentry()
-	if kprobes {
-		log.Print("this kernel has no fentry for this CPU. Using kprobes instead, which cost more")
-	}
 	for i := range hooks {
 		hooks[i].kprobe = kprobes && hooks[i].function != ""
 		wanted[hooks[i].program()] = true
@@ -330,12 +327,16 @@ func load() (coll *ebpf.Collection, hooks []hook, disabled []string, err error) 
 		return nil, nil, nil, fmt.Errorf("kernel %s does not accept the eBPF programs; Linux 5.8 or newer is needed, or the kernel of RHEL 8.10: %w", kernelRelease(), err)
 	case errors.Is(err, os.ErrPermission):
 		hint := "the capabilities CAP_BPF and CAP_PERFMON are needed, or root. Docker before 23.0 allows eBPF only with CAP_SYS_ADMIN"
-		if limited != nil {
+		var memory *btf.Struct // only in kernels that count it as locked
+		if limited != nil && kernel.TypeByName("bpf_map_memory", &memory) == nil {
 			hint += ". This kernel also needs an unlimited RLIMIT_MEMLOCK"
 		}
 		return nil, nil, nil, fmt.Errorf("%s: %w", hint, err)
 	case err != nil:
 		return nil, nil, nil, fmt.Errorf("load the eBPF programs into kernel %s: %w", kernelRelease(), err)
+	}
+	if kprobes { // not earlier, because without the needed rights hasFentry cannot tell
+		log.Print("this kernel has no fentry for this CPU. Using kprobes instead, which cost more")
 	}
 	watched := map[string]uint8{}
 	for _, n := range secretNames {

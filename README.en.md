@@ -195,7 +195,7 @@ File and network events come from the security checks of the kernel (LSM hooks; 
 | x86-64 or ARM64 | `uname -m` |
 | Docker 23.0 or newer, with Compose | `docker version`; for older ones see [supported systems](#supported-systems) |
 
-Both cgroup v1 and v2 work. [Supported systems](#supported-systems) lists what was tested.
+Both cgroup v1 and v2 work, with one exception: containers of rootless Podman get no cgroup of their own with v1 and cannot be recognised. Use cgroup v2, Podman as root, or `-host` there. [Supported systems](#supported-systems) lists what was tested.
 
 ```sh
 git clone https://github.com/and910805/mini-edr
@@ -228,7 +228,7 @@ Tested with the original kernels of the distributions, in virtual machines. On e
 | Rocky Linux 8.10 (same sources as RHEL 8.10 and AlmaLinux 8.10) | 4.18 | passed (cgroup v1, v2, hybrid) | not tested |
 | Debian 11 | 5.10 | passed (cgroup v1, v2) | passed ¹ |
 | Rocky Linux 9 (same sources as RHEL 9 and AlmaLinux 9) | 5.14 | passed (cgroup v1, v2) | passed |
-| Ubuntu 22.04 | 5.15 | passed (cgroup v1, v2, hybrid) | passed |
+| Ubuntu 22.04 | 5.15 | passed (cgroup v1, v2, hybrid) | passed ² |
 | Debian 12 | 6.1 | passed | passed ¹ |
 | openSUSE Leap 15.6 | 6.4 | passed (cgroup v1, v2) | not tested |
 | Ubuntu 24.04 | 6.8 | passed | not tested |
@@ -240,7 +240,9 @@ Other distributions with Linux 5.8 or newer and BTF should work as well, but wer
 
 ¹ On ARM64 before Linux 6.4, Debian also asks for `SYS_ADMIN`: add it to `cap_add` in `compose.yaml`, or set `kernel.perf_event_paranoid=2` on the host.
 
-**Not supported**: systems whose kernel is too old or has no BTF, such as RHEL 7, CentOS 7, RHEL 8.0 to 8.2, and Ubuntu 20.04 with its original 5.4 kernel (its HWE kernel 5.15 meets the requirements but was not tested). 32-bit systems are not supported either.
+² Tested with 5.15.0-217. Kernels before 5.15.0-170 need the same as ¹ (according to the changelog of Ubuntu, not tested).
+
+**Not supported**: systems whose kernel is too old or has no BTF, such as RHEL 7, CentOS 7, RHEL 8.0 to 8.2, and Ubuntu 20.04 with its original 5.4 kernel (its HWE kernel 5.15 meets the requirements but was not tested). 32-bit systems are not supported either. RHEL 8.3 to 8.9 were not tested; update to 8.10.
 
 ## Settings
 
