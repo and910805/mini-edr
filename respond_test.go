@@ -180,6 +180,35 @@ func TestDecide(t *testing.T) {
 		t.Error("resumed by others:", b.said)
 	}
 
+	// Also when the first look came before the signal, and the program was resumed soon after.
+	b = newBench(t, "program")
+	attack(b)
+	b.f.state[12] = 'R'
+	b.tick()
+	b.now = b.now.Add(lookSoon)
+	b.tick()
+	b.f.state[12] = 'S'
+	b.now = b.now.Add(500 * time.Millisecond)
+	if b.tick(); b.take() != "SIGSTOP 12, SIGSTOP 12" || strings.Join(b.said, ",") != "paused 1,resumed 1" {
+		t.Error("resumed soon:", b.said)
+	}
+	// And when it is never seen stopped, unless it waits for a disk and has not got the signal.
+	for state, want := range map[byte]string{'S': "paused 1,resumed 1", 'D': "paused 1"} {
+		b = newBench(t, "program")
+		attack(b)
+		for i := range 10 {
+			b.f.state[12] = state
+			b.tick()
+			if b.soon != (i < 4) {
+				t.Errorf("%c: look %d: soon is %v", state, i+1, b.soon)
+			}
+			b.now = b.now.Add(500 * time.Millisecond)
+		}
+		if strings.Join(b.said, ",") != want {
+			t.Errorf("%c: %v", state, b.said)
+		}
+	}
+
 	// A decision about a program does not let go what is part of a paused container.
 	b = newBench(t, "program")
 	attack(b)

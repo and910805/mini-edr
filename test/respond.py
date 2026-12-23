@@ -141,12 +141,15 @@ try:
 
     print("The intruder resumes itself", flush=True)
     c = Victim("c")
-    c.attack("id; (while :; do kill -CONT 0 2>/dev/null; echo $((i=i+1)) > /tmp/intruder; sleep 0.05; done) & exec sleep 60")
+    # Another program of the same user does it, from the first moment on and all the time.
+    docker("exec", "-d", c.name, "sh", "-c", "while [ ! -e /tmp/stop ]; do pkill -CONT -f 'sleep|while'; sleep 0.02; done")
+    c.attack("id; (while :; do echo $((i=i+1)) > /tmp/intruder; sleep 0.05; done) & exec sleep 60")
     h = s.wait(paused(c))
-    docker("exec", c.name, "sh", "-c", "for p in $(ps -o pid,args | awk '/sleep|while/ && !/awk/ {print $1}'); do kill -CONT $p; done")
-    r = s.wait(lambda r: r["action"] == "resumed")
-    time.sleep(1)
-    check("it is paused again, and that is reported", r and not c.runs("intruder"), r)
+    r = s.wait(lambda r: r["action"] == "resumed" and r["hold"] == h.get("hold"))
+    docker("exec", c.name, "touch", "/tmp/stop")
+    time.sleep(1.5)
+    runs = c.runs("intruder")
+    check("it is paused again, and that is reported", r and not runs, (runs, s.lines("response")))
     s.ctl("kill", str(h.get("hold")))
 
     print("False alarm", flush=True)

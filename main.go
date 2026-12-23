@@ -234,7 +234,11 @@ func run(o options, stdout io.Writer) error {
 		}
 		d.tick()
 		// File events do not wake the reader, so look for them five times a second.
-		rd.SetDeadline(now.Add(200 * time.Millisecond))
+		wait := 200 * time.Millisecond
+		if d.soon {
+			wait = lookSoon
+		}
+		rd.SetDeadline(now.Add(wait))
 		if !stopping.IsZero() { // take what is there, but not for ever
 			rd.SetDeadline(now)
 			if now.Sub(stopping) > 500*time.Millisecond {

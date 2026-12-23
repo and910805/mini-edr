@@ -34,7 +34,10 @@ type Responder struct {
 
 	checked time.Time
 	failed  time.Time // when a missing permission was reported
+	soon    bool      // see tick
 }
+
+const lookSoon = 20 * time.Millisecond
 
 // Hold is a program with everything it started, or a container, that is paused.
 type Hold struct {
@@ -63,6 +66,7 @@ type HeldProcess struct {
 	Name  string `json:"name"`
 
 	stopped bool // seen in that state
+	looks   int  // how often it was not
 }
 
 // Response is the line in the output about what was done.
@@ -297,6 +301,7 @@ func (r *Responder) hold(h *Hold, p *Proc) error {
 		return err
 	}
 	h.Processes = append(h.Processes, &HeldProcess{PID: p.PID, Start: p.Start, Own: own, Name: p.Image})
+	r.soon = true
 	return nil
 }
 
@@ -331,11 +336,21 @@ func (r *Responder) follow(e Event) {
 }
 
 // tick looks whether the paused programs still are. A program with the same user can resume them.
+// A signal takes a moment. Until a program was seen stopped, nobody can say that it was resumed, so tick looks
+// again soon, but only a few times: then either somebody resumes it all the time, or it waits for a disk.
 func (r *Responder) tick() {
-	if len(r.holds) == 0 || r.now().Sub(r.checked) < 500*time.Millisecond {
+	every := 500 * time.Millisecond
+	if r.soon {
+		every = lookSoon
+	}
+	if len(r.holds) == 0 {
+		r.soon = false
 		return
 	}
-	r.checked = r.now()
+	if r.now().Sub(r.checked) < every {
+		return
+	}
+	r.checked, r.soon = r.now(), false
 	for id, h := range r.holds {
 		h.Processes = slices.DeleteFunc(h.Processes, func(x *HeldProcess) bool {
 			state, err := r.system.state(x.Own, x.Start)
@@ -346,7 +361,10 @@ func (r *Responder) tick() {
 				x.stopped = true
 				return false
 			}
-			if x.stopped && !h.resumed {
+			if x.looks++; !x.stopped && x.looks < 5 {
+				r.soon = true
+			}
+			if (x.stopped || x.looks >= 8 && state != 'D') && !h.resumed {
 				h.resumed = true
 				r.report(Response{Hold: id, Action: "resumed", Message: "somebody else resumed " + x.Name + "; it was paused again"})
 			}
