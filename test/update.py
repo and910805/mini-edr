@@ -114,7 +114,7 @@ def main(tmp):
     pool = concurrent.futures.ThreadPoolExecutor()
     real = {v: pool.submit(run, "docker", "build", "-q", "--provenance=false", "--build-arg", f"VERSION={v}", "-t", f"edr-test-{'own' if v == '0.9.1' else 'release'}:{v}", str(ROOT)) for v in ("0.9.1", "0.9.4", "0.9.7")}
 
-    def release(version, dockerfile="FROM scratch\n", change=None, proof=True):
+    def release(version, dockerfile="FROM scratch\nWORKDIR /x\n", change=None, proof=True):
         if change:
             change(work)
         (work / "VERSION").write_text(version)
