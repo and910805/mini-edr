@@ -259,7 +259,9 @@ def main(tmp):
     (home / "mine.txt").unlink()
     hook = "http://127.0.0.1:9/x?a=1&b=$$2"
     run("docker", "compose", *files, "up", "-d", "--no-build", cwd=home, env={**env, "MINI_EDR_WEBHOOK": hook.replace("$$", "$"), "MINI_EDR_UPDATE_CHECK": "false"})
-    unchanged("settings that would be lost", state(), update(), 1, "would lose them: MINI_EDR_UPDATE_CHECK MINI_EDR_WEBHOOK.")
+    before, r = state(), update()
+    unchanged("settings that would be lost", before, r, 1, "would lose them")
+    check("(both are named)", {"MINI_EDR_UPDATE_CHECK", "MINI_EDR_WEBHOOK"} == set(re.findall(r"MINI_EDR_\w+", r.stderr)), r.stderr)  # Docker gives them in any order
     with open(tmp / "settings", "a") as f:
         f.write(f"MINI_EDR_WEBHOOK='{hook.replace('$$', '$')}'\nMINI_EDR_UPDATE_CHECK=false\n")
     # Ctrl-C reaches all programs of the terminal, here also compose and tee, while the containers are replaced.
