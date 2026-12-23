@@ -93,9 +93,11 @@ def build(arch):
     """The disk of the virtual machine: Alpine with Python, the sensor and the test."""
     out = STORE / "build" / arch
     out.mkdir(parents=True, exist_ok=True)
-    image = f"edr-vm-{arch}"
+    image, python = f"edr-vm-{arch}", f"edr-python-{arch}"
     docker("build", "-q", "--platform", PLATFORM[arch], "--target", "release", "-t", image, ROOT)
-    for source, command in ((image, ["cp", ":/mini-edr", out / "mini-edr"]), (PYTHON, ["export", "-o", out / "rootfs.tar", ""])):
+    # A name for each platform: without the containerd image store, Docker keeps an image for one platform only.
+    docker("build", "-q", "--platform", PLATFORM[arch], "-t", python, "-", input=f"FROM {PYTHON}\n")
+    for source, command in ((image, ["cp", ":/mini-edr", out / "mini-edr"]), (python, ["export", "-o", out / "rootfs.tar", ""])):
         name = f"edr-files-{arch}"
         subprocess.run(["docker", "rm", "-f", name], capture_output=True)
         docker("create", "--platform", PLATFORM[arch], "--name", name, source, "/none")
