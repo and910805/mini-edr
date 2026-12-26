@@ -1,5 +1,5 @@
 <h1 align="center">mini-edr</h1>
-<p align="center"><b>Linux 容器的執行期威脅偵測與處置</b><br>在核心觀察每一次程式啟動、檔案寫入與對外連線，找出正在發生的入侵；可先暫停可疑的程式，由你決定放行或終止。</p>
+<p align="center"><b>Linux 容器的執行期威脅偵測與處置</b><br>使用 eBPF 觀察程序啟動、檔案寫入與對外連線。收到 JSON 告警時，可沿著程序關係追查來源服務，也能先暫停可疑程序，再決定放行或終止。</p>
 <p align="center">
 <a href="https://github.com/and910805/mini-edr/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/and910805/mini-edr/actions/workflows/ci.yml/badge.svg"></a>
 <a href="https://github.com/and910805/mini-edr/releases"><img alt="Release" src="https://img.shields.io/github/v/release/and910805/mini-edr"></a>
@@ -13,7 +13,11 @@
 
 | 偵測規則 | 攻擊偵測率 | 誤報 | 記憶體 | 映像檔 |
 |:---:|:---:|:---:|:---:|:---:|
-| **160 條** | **74%**<br><sub>175 項未看過的 Atomic Red Team 測試</sub> | **15%**<br><sub>20 個未看過的正常程式，沒有「高」級</sub> | **29 MiB** | **4.5 MB**<br><sub>解壓縮後 11 MB</sub> |
+| **160 條** | **74%**<br><sub>175 項預留的 Atomic Red Team 測試</sub> | **15%**<br><sub>20 個預留的正常程式中有 3 個觸發告警，均未達高嚴重度</sub> | **29 MiB** | **4.5 MB**<br><sub>解壓縮後 11 MB</sub> |
+
+**如何解讀這兩個比例**　偵測率與誤報比例來自一台電腦上的 v0.1.0 測試。v0.3.0 另做部分複測，結果適用於當時的測試條件。不同版本與工作負載的表現可能不同，高負載時也可能遺失事件。
+
+[看主控台](docs/console-zh.jpg) · [讀懂告警欄位](docs/events.md) · [查看測試範圍](#防禦能力) · [已知限制](#已知限制)
 
 ## 產品介紹
 

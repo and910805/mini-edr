@@ -1,5 +1,5 @@
 <h1 align="center">mini-edr</h1>
-<p align="center"><b>Runtime threat detection and response for Linux containers</b><br>Watches every program start, file write and outgoing connection in the kernel, and finds intrusions while they happen. It can pause suspicious programs until you release or end them.</p>
+<p align="center"><b>Runtime threat detection and response for Linux containers</b><br>mini-edr uses eBPF to observe process starts, file writes and outbound connections. Trace a JSON alert back to the service that started the process, or pause a suspicious process while you decide whether to release or stop it.</p>
 <p align="center">
 <a href="https://github.com/and910805/mini-edr/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/and910805/mini-edr/actions/workflows/ci.yml/badge.svg"></a>
 <a href="https://github.com/and910805/mini-edr/releases"><img alt="Release" src="https://img.shields.io/github/v/release/and910805/mini-edr"></a>
@@ -13,7 +13,11 @@
 
 | Detection rules | Attacks detected | False positives | Memory | Image |
 |:---:|:---:|:---:|:---:|:---:|
-| **160** | **74%**<br><sub>of 175 held-out Atomic Red Team tests</sub> | **15%**<br><sub>of 20 unseen normal programs, none of high severity</sub> | **29 MiB** | **4.5 MB**<br><sub>11 MB unpacked</sub> |
+| **160** | **74%**<br><sub>of 175 held-out Atomic Red Team tests</sub> | **15%**<br><sub>3 of 20 held-out benign programs triggered alerts, none high severity</sub> | **29 MiB** | **4.5 MB**<br><sub>11 MB unpacked</sub> |
+
+**Reading the benchmark.** The detection and false-positive rates come from a v0.1.0 benchmark on one machine. A partial retest followed in v0.3.0. Results may vary across versions and workloads. Events can be lost under heavy load.
+
+[View the console](docs/console-en.jpg) · [Read the alert fields](docs/events.en.md) · [See what was tested](#detection) · [Known limits](#known-limits)
 
 ## What it is
 
