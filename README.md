@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/project-mark.svg" width="72" height="72" alt="mini-edr 標誌">
+</p>
+
 <h1 align="center">mini-edr</h1>
 <p align="center"><b>Linux 容器的執行期威脅偵測與處置</b><br>使用 eBPF 觀察程序啟動、檔案寫入與對外連線。收到 JSON 告警時，可沿著程序關係追查來源服務，也能先暫停可疑程序，再決定放行或終止。</p>
 <p align="center">

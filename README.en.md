@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/project-mark.svg" width="72" height="72" alt="mini-edr logo">
+</p>
+
 <h1 align="center">mini-edr</h1>
 <p align="center"><b>Runtime threat detection and response for Linux containers</b><br>mini-edr uses eBPF to observe process starts, file writes and outbound connections. Trace a JSON alert back to the service that started the process, or pause a suspicious process while you decide whether to release or stop it.</p>
 <p align="center">

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48">
+  <title>mini-edr</title>
+  <style>
+    svg { fill: #17212D; color: #355CF4 }
+    @media (prefers-color-scheme: dark) {
+      svg { fill: #E6EDF3; color: #799DFF }
+    }
+  </style>
+  <path d="M3 39V21a12.5 12.5 0 0 1 21-9.2A12.5 12.5 0 0 1 45 21v6h-9v-6a4 4 0 0 0-8 0v18h-8V21a4 4 0 0 0-8 0v18Z"/>
+  <circle fill="currentColor" cx="40.5" cy="35.5" r="5.5"/>
+</svg>
