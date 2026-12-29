@@ -3,17 +3,38 @@
 </p>
 
 <h1 align="center">mini-edr</h1>
-<p align="center"><b>Runtime threat detection and response for Linux containers</b><br>mini-edr uses eBPF to observe process starts, file writes and outbound connections. Trace a JSON alert back to the service that started the process, or pause a suspicious process while you decide whether to release or stop it.</p>
+
 <p align="center">
-<a href="https://github.com/and910805/mini-edr/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/and910805/mini-edr/actions/workflows/ci.yml/badge.svg"></a>
-<a href="https://github.com/and910805/mini-edr/releases"><img alt="Release" src="https://img.shields.io/github/v/release/and910805/mini-edr"></a>
-<a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue"></a>
+  Runtime threat detection and response for Linux containers
 </p>
-<p align="center"><a href="README.md">中文</a> | <b>English</b> | <a href="#quick-start">Quick start</a> | <a href="docs/rules.en.md">Detection rules</a> | <a href="docs/respond.en.md">Response</a> | <a href="docs/update.en.md">Updates</a> | <a href="ATTACK-TESTS.en.md">Tests and comparison</a></p>
 
-![Alerts of a real attack: a code injection runs a discovery command, reads the password file, writes a program file, starts a dropped program and connects to a cloud metadata service](docs/alerts.svg)
+<p align="center">
+  <a href="README.md">繁體中文</a> · <strong>English</strong>
+</p>
 
-<p align="center"><sub>Recorded output: an attacker uses CVE-2026-134814 to run code inside a Node.js service, asks who it runs as, reads <code>/etc/shadow</code>, writes a program file, starts a dropped program and connects to a cloud metadata service. Every step raises an alert.</sub></p>
+<p align="center">
+  <a href="https://github.com/and910805/mini-edr/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/and910805/mini-edr/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/and910805/mini-edr/releases"><img alt="Release" src="https://img.shields.io/github/v/release/and910805/mini-edr"></a>
+  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue"></a>
+</p>
+
+<p align="center">
+  <a href="#quick-start"><strong>Quick start</strong></a> ·
+  <a href="docs/rules.en.md">Rules</a> ·
+  <a href="docs/respond.en.md">Response</a> ·
+  <a href="docs/update.en.md">Updates</a> ·
+  <a href="ATTACK-TESTS.en.md">Tests</a>
+</p>
+
+mini-edr uses eBPF to observe process starts, file writes and outbound connections. Trace a JSON alert back to the service that started the process, or pause a suspicious process while you decide whether to release or stop it.
+
+<p align="center">
+  <img src="docs/alerts.svg" width="880" alt="Alerts of a real attack: a code injection runs a discovery command, reads the password file, writes a program file, starts a dropped program and connects to a cloud metadata service">
+</p>
+
+<p align="center">
+  <sub>Recorded output: an attacker uses CVE-2026-134814 to run code inside a Node.js service, asks who it runs as, reads <code>/etc/shadow</code>, writes a program file, starts a dropped program and connects to a cloud metadata service. Every step raises an alert.</sub>
+</p>
 
 | Detection rules | Attacks detected | False positives | Memory | Image |
 |:---:|:---:|:---:|:---:|:---:|
@@ -70,7 +91,9 @@ All fields are described in the [output format](docs/events.en.md).
 
 **In the console (optional)**: the suspicious program is paused when the alert appears, and you decide. Here a service ran `whoami` through a shell. The service itself is still running.
 
-![The console: a paused program waits for a decision; it can be released, marked as a false alarm or ended](docs/console-en.jpg)
+<p align="center">
+  <img src="docs/console-en.jpg" width="880" alt="The console: a paused program waits for a decision; it can be released, marked as a false alarm or ended">
+</p>
 
 ## Features
 
@@ -112,10 +135,12 @@ The 131 Sigma rules add to all of these.
 
 Two public tools carry out attacks, [Atomic Red Team](https://github.com/redcanaryco/atomic-red-team) and the [Falco event-generator](https://github.com/falcosecurity/event-generator). mini-edr and two well-known open source products **watch the same containers at the same time**:
 
-<picture>
-<source media="(prefers-color-scheme: dark)" srcset="docs/results-en-dark.svg">
-<img alt="Detected attacks, false positives, CPU time and memory of mini-edr, Falco and Tracee" src="docs/results-en-light.svg">
-</picture>
+<p align="center">
+  <picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/results-en-dark.svg">
+  <img alt="Detected attacks, false positives, CPU time and memory of mini-edr, Falco and Tracee" src="docs/results-en-light.svg">
+  </picture>
+</p>
 
 | Product | Atomic, held out (175) | Atomic, development (162) | event-generator, development (58) | False positives, unseen (20) | False positives, development (21) |
 | :--- | ---: | ---: | ---: | ---: | ---: |
@@ -177,10 +202,12 @@ In everyday terms: a service that opens 1,000 files a second spends about 0.5 ms
 
 ## Architecture
 
-<picture>
-<source media="(prefers-color-scheme: dark)" srcset="docs/architecture-en-dark.svg">
-<img alt="Architecture of mini-edr: system calls of the containers enter the Linux kernel, eBPF filters them, a ring buffer carries them to mini-edr, which rebuilds the process tree, applies the rules, removes repetitions and writes JSON alerts" src="docs/architecture-en-light.svg">
-</picture>
+<p align="center">
+  <picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/architecture-en-dark.svg">
+  <img alt="Architecture of mini-edr: system calls of the containers enter the Linux kernel, eBPF filters them, a ring buffer carries them to mini-edr, which rebuilds the process tree, applies the rules, removes repetitions and writes JSON alerts" src="docs/architecture-en-light.svg">
+  </picture>
+</p>
 
 <p align="center"><sub>Orange is an example: a web service runs <code>id</code> through a shell. The number of lines is only an illustration. By default only alerts are written, and events that match no rule are dropped after the check.</sub></p>
 

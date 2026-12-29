@@ -3,17 +3,38 @@
 </p>
 
 <h1 align="center">mini-edr</h1>
-<p align="center"><b>Linux 容器的執行期威脅偵測與處置</b><br>使用 eBPF 觀察程序啟動、檔案寫入與對外連線。收到 JSON 告警時，可沿著程序關係追查來源服務，也能先暫停可疑程序，再決定放行或終止。</p>
+
 <p align="center">
-<a href="https://github.com/and910805/mini-edr/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/and910805/mini-edr/actions/workflows/ci.yml/badge.svg"></a>
-<a href="https://github.com/and910805/mini-edr/releases"><img alt="Release" src="https://img.shields.io/github/v/release/and910805/mini-edr"></a>
-<a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue"></a>
+  Linux 容器的執行期威脅偵測與處置
 </p>
-<p align="center"><b>中文</b>｜<a href="README.en.md">English</a>｜<a href="#快速開始">快速開始</a>｜<a href="docs/rules.md">偵測規則</a>｜<a href="docs/respond.md">處置與通知</a>｜<a href="docs/update.md">更新</a>｜<a href="ATTACK-TESTS.md">實測與比較</a></p>
 
-![一次實際攻擊的告警：程式碼注入後執行探查命令、讀取密碼檔、寫入程式檔、執行放入的程式、連線到雲端 metadata 服務](docs/alerts.svg)
+<p align="center">
+  <strong>繁體中文</strong> · <a href="README.en.md">English</a>
+</p>
 
-<p align="center"><sub>實際錄製的輸出：攻擊者利用 CVE-2026-134814 在 Node.js 服務中執行程式碼，接著查詢身分、讀取 <code>/etc/shadow</code>、寫入程式檔、執行放入的程式，並連線到雲端 metadata 服務。每一步都有告警。</sub></p>
+<p align="center">
+  <a href="https://github.com/and910805/mini-edr/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/and910805/mini-edr/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/and910805/mini-edr/releases"><img alt="Release" src="https://img.shields.io/github/v/release/and910805/mini-edr"></a>
+  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue"></a>
+</p>
+
+<p align="center">
+  <a href="#快速開始"><strong>快速開始</strong></a> ·
+  <a href="docs/rules.md">規則</a> ·
+  <a href="docs/respond.md">處置</a> ·
+  <a href="docs/update.md">更新</a> ·
+  <a href="ATTACK-TESTS.md">實測</a>
+</p>
+
+使用 eBPF 觀察程序啟動、檔案寫入與對外連線。收到 JSON 告警時，可沿著程序關係追查來源服務，也能先暫停可疑程序，再決定放行或終止。
+
+<p align="center">
+  <img src="docs/alerts.svg" width="880" alt="一次實際攻擊的告警：程式碼注入後執行探查命令、讀取密碼檔、寫入程式檔、執行放入的程式、連線到雲端 metadata 服務">
+</p>
+
+<p align="center">
+  <sub>實際錄製的輸出：攻擊者利用 CVE-2026-134814 在 Node.js 服務中執行程式碼，接著查詢身分、讀取 <code>/etc/shadow</code>、寫入程式檔、執行放入的程式，並連線到雲端 metadata 服務。每一步都有告警。</sub>
+</p>
 
 | 偵測規則 | 攻擊偵測率 | 誤報 | 記憶體 | 映像檔 |
 |:---:|:---:|:---:|:---:|:---:|
@@ -70,7 +91,9 @@
 
 **主控台（選用）**：告警出現時先暫停可疑的程式，再由你決定。這張圖是服務經由 shell 執行 `whoami` 之後的畫面，服務本身仍在運作。
 
-![主控台：一個程式已暫停並等待決定，可以放行、標記為誤報或終止](docs/console-zh.jpg)
+<p align="center">
+  <img src="docs/console-zh.jpg" width="880" alt="主控台：一個程式已暫停並等待決定，可以放行、標記為誤報或終止">
+</p>
 
 ## 功能介紹
 
@@ -112,10 +135,12 @@
 
 以公開的攻擊測試工具 [Atomic Red Team](https://github.com/redcanaryco/atomic-red-team) 與 [Falco event-generator](https://github.com/falcosecurity/event-generator) 執行攻擊，讓 mini-edr 與兩個知名的開放原始碼產品**同時觀察同一批容器**：
 
-<picture>
-<source media="(prefers-color-scheme: dark)" srcset="docs/results-zh-dark.svg">
-<img alt="mini-edr、Falco 與 Tracee 的偵測率、誤報、CPU 時間與記憶體比較" src="docs/results-zh-light.svg">
-</picture>
+<p align="center">
+  <picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/results-zh-dark.svg">
+  <img alt="mini-edr、Falco 與 Tracee 的偵測率、誤報、CPU 時間與記憶體比較" src="docs/results-zh-light.svg">
+  </picture>
+</p>
 
 | 產品 | Atomic，未看過（175 項） | Atomic，開發用（162 項） | event-generator，開發用（58 項） | 誤報，未看過（20 個） | 誤報，開發用（21 個） |
 | :--- | ---: | ---: | ---: | ---: | ---: |
@@ -177,10 +202,12 @@
 
 ## 技術架構
 
-<picture>
-<source media="(prefers-color-scheme: dark)" srcset="docs/architecture-zh-dark.svg">
-<img alt="mini-edr 架構：容器的系統呼叫進入 Linux 核心，由 eBPF 篩選後經環形緩衝區送到 mini-edr，還原程序樹、比對規則、去除重複，最後輸出 JSON 告警" src="docs/architecture-zh-light.svg">
-</picture>
+<p align="center">
+  <picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/architecture-zh-dark.svg">
+  <img alt="mini-edr 架構：容器的系統呼叫進入 Linux 核心，由 eBPF 篩選後經環形緩衝區送到 mini-edr，還原程序樹、比對規則、去除重複，最後輸出 JSON 告警" src="docs/architecture-zh-light.svg">
+  </picture>
+</p>
 
 <p align="center"><sub>橘色為範例：網站服務經由 shell 執行 <code>id</code>。線條數量僅供示意。預設只輸出告警，不符合任何規則的事件比對後即捨棄。</sub></p>
 
